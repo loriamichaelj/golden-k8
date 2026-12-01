@@ -1,0 +1,11 @@
+# expect: 'port' is a required property
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      components:
+        - {name: w, type: worker, image: "a/b:1", metrics: {path: /metrics}}

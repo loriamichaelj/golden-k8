@@ -1,0 +1,11 @@
+# expect: is not one of ['service', 'worker', 'cronjob', 'postgres', 'redis', 'nats']
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      components:
+        - {name: web, type: kafka, image: "a/b:1"}

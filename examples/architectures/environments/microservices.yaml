@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=../../../schema/golden.schema.json
+# Microservices behind one hostname: the Gateway routes by path, each service
+# scales on its own, and every call between services is declared with uses.
+#   /             storefront
+#   /api/orders   orders   (calls catalog, owns a database)
+#   /api/catalog  catalog  (caches in Redis)
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: microservices
+  owner: examples
+spec:
+  provider: local
+  app:
+    enabled: false
+  apps:
+    - name: shop
+      components:
+        - name: storefront
+          type: service
+          build: {context: reference}
+          env: {SERVICE_NAME: storefront}
+          health: {readiness: /readyz, liveness: /healthz}
+          metrics: {path: /metrics}
+          expose: {host: shop.localtest.me, smokePath: /chain}
+        - name: orders
+          type: service
+          build: {context: reference}
+          replicas: 2
+          autoscaling: {enabled: true, maxReplicas: 4}
+          env:
+            SERVICE_NAME: orders
+            UPSTREAM_URL: http://catalog:8080
+          health: {readiness: /readyz, liveness: /healthz}
+          metrics: {path: /metrics}
+          expose: {host: shop.localtest.me, path: /api/orders, stripPrefix: true}
+          uses: [catalog, orders-db]
+        - name: catalog
+          type: service
+          build: {context: reference}
+          env: {SERVICE_NAME: catalog}
+          health: {readiness: /readyz, liveness: /healthz}
+          metrics: {path: /metrics}
+          expose: {host: shop.localtest.me, path: /api/catalog, stripPrefix: true}
+          uses: [cache]
+        - name: orders-db
+          type: postgres
+          database: orders
+        - name: cache
+          type: redis

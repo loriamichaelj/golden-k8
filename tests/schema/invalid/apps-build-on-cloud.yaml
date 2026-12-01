@@ -1,0 +1,12 @@
+# expect: images are built only for local and existing clusters
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: aws
+  region: eu-west-1
+  apps:
+    - name: shop
+      components:
+        - {name: web, type: service, build: {context: web}}

@@ -1,0 +1,143 @@
+# Smoke tests of spec.apps: every workload is ready, every exposed component
+# answers through the Gateway, Prometheus scrapes every component that declares
+# metrics, and the backing services have their credentials.
+- name: List what to check
+  ansible.builtin.set_fact:
+    smoke_workloads: >-
+      {%- set out = [] -%}
+      {%- for app in golden_config.spec.apps -%}
+      {%-   for c in app.components if c.type in ['service', 'worker', 'postgres', 'redis', 'nats'] -%}
+      {%-     set _ = out.append({'app': app.name, 'name': c.name,
+                                  'kind': 'StatefulSet' if c.type in ['postgres', 'redis', 'nats'] else 'Deployment',
+                                  'want': 1 if c.type in ['postgres', 'redis', 'nats'] else c.replicas}) -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {{ out }}
+    smoke_cronjobs: >-
+      {%- set out = [] -%}
+      {%- for app in golden_config.spec.apps -%}
+      {%-   for c in app.components if c.type == 'cronjob' -%}
+      {%-     set _ = out.append({'app': app.name, 'name': c.name}) -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {{ out }}
+    smoke_routes: >-
+      {%- set out = [] -%}
+      {%- for app in golden_config.spec.apps -%}
+      {%-   for c in app.components if c.expose is defined -%}
+      {%-     set _ = out.append({'app': app.name, 'name': c.name, 'host': c.expose.host, 'path': c.expose.smokePath}) -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {{ out }}
+    smoke_scraped: >-
+      {%- set out = [] -%}
+      {%- for app in golden_config.spec.apps -%}
+      {%-   for c in app.components if c.metrics is defined -%}
+      {%-     set _ = out.append({'app': app.name, 'name': c.name, 'want': c.replicas}) -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {{ out }}
+    smoke_credentials: >-
+      {%- set out = [] -%}
+      {%- for app in golden_config.spec.apps -%}
+      {%-   for c in app.components if c.type in ['postgres', 'redis'] -%}
+      {%-     set _ = out.append({'app': app.name, 'name': c.name, 'type': c.type}) -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Wait until every workload is ready
+  kubernetes.core.k8s_info:
+    api_version: apps/v1
+    kind: "{{ item.kind }}"
+    name: "{{ item.name }}"
+    namespace: "{{ item.app }}"
+  loop: "{{ smoke_workloads }}"
+  loop_control:
+    label: "{{ item.app }}/{{ item.name }}"
+  register: smoke_ready
+  until: (smoke_ready.resources | first).status.readyReplicas | default(0) >= item.want
+  retries: 40
+  delay: 3
+
+- name: Check the scheduled jobs exist and are not suspended
+  kubernetes.core.k8s_info:
+    api_version: batch/v1
+    kind: CronJob
+    name: "{{ item.name }}"
+    namespace: "{{ item.app }}"
+  loop: "{{ smoke_cronjobs }}"
+  loop_control:
+    label: "{{ item.app }}/{{ item.name }}"
+  register: smoke_cron
+  failed_when: smoke_cron.resources | length == 0 or smoke_cron.resources[0].spec.suspend | default(false)
+
+- name: Request every exposed component through the Gateway
+  ansible.builtin.uri:
+    url: "{{ golden_gateway_url }}{{ item.path }}"
+    headers:
+      Host: "{{ item.host }}"
+    status_code: "{{ range(100, 600) | list }}"
+    follow_redirects: none
+  loop: "{{ smoke_routes }}"
+  loop_control:
+    label: "{{ item.app }}/{{ item.name }} {{ item.host }}{{ item.path }}"
+  register: smoke_apps_http
+  # Anything below 400 (or a login wall) means the Gateway reached the component;
+  # Envoy's own 404 (no route) and 503 (no healthy backend) must not pass.
+  until: smoke_apps_http.status < 400 or smoke_apps_http.status in [401, 403]
+  retries: 20
+  delay: 3
+
+- name: Wait until Prometheus scrapes every component that declares metrics (up == 1)
+  ansible.builtin.command:
+    cmd: "{{ golden_kubectl }} get --raw {{ smoke_prometheus_api ~ (smoke_query | urlencode) }}"
+  vars:
+    smoke_query: 'up{namespace="{{ item.app }}",pod=~"{{ item.name }}-.*"}'
+    smoke_targets: "{{ (smoke_apps_up.stdout | from_json).data.result }}"
+  loop: "{{ smoke_scraped }}"
+  loop_control:
+    label: "{{ item.app }}/{{ item.name }}"
+  register: smoke_apps_up
+  changed_when: false
+  until: >-
+    smoke_apps_up.rc == 0
+    and smoke_targets | length >= item.want
+    and smoke_targets | map(attribute='value') | map('last') | reject('equalto', '1') | list | length == 0
+  retries: 24
+  delay: 5
+
+- name: Look up the credentials of the backing services
+  kubernetes.core.k8s_info:
+    kind: Secret
+    name: "{{ item.name }}-credentials"
+    namespace: "{{ item.app }}"
+  loop: "{{ smoke_credentials }}"
+  loop_control:
+    label: "{{ item.app }}/{{ item.name }}"
+  register: smoke_secrets
+  no_log: true
+  failed_when: >-
+    smoke_secrets.resources | length == 0
+    or (['password', 'url'] + (['username', 'database'] if item.type == 'postgres' else []))
+       | difference(smoke_secrets.resources[0].data.keys() | list) | length > 0
+
+- name: Record the application results
+  ansible.builtin.set_fact:
+    smoke_rows: >-
+      {%- set out = smoke_rows | default([]) -%}
+      {%- for r in smoke_apps_http.results -%}
+      {%-   set who = '`' ~ r.item.app ~ '/' ~ r.item.name ~ '`' -%}
+      {%-   set _ = out.append('| ' ~ who ~ ' through the Gateway (`' ~ r.item.host ~ r.item.path
+                               ~ '`) | ✅ HTTP ' ~ r.status ~ ' |') -%}
+      {%- endfor -%}
+      {%- for r in smoke_apps_up.results -%}
+      {%-   set who = '`' ~ r.item.app ~ '/' ~ r.item.name ~ '`' -%}
+      {%-   set _ = out.append('| Prometheus scrapes ' ~ who ~ ' | ✅ '
+                               ~ (r.stdout | from_json).data.result | length ~ ' target(s), `up == 1` |') -%}
+      {%- endfor -%}
+      {%- set _ = out.append('| ' ~ golden_config.spec.apps | length ~ ' application(s): '
+                              ~ smoke_workloads | length ~ ' workload(s) ready, '
+                              ~ smoke_cronjobs | length ~ ' cron job(s) scheduled, '
+                              ~ smoke_credentials | length ~ ' credential Secret(s) | ✅ |') -%}
+      {{ out }}

@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=../../../schema/golden.schema.json
+# Event-driven: a service publishes events to NATS (JetStream), workers consume
+# them, a cron job sweeps up on a schedule. Workers have no Service and no
+# route: nothing can call them, they only reach out to what they use.
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: event-driven
+  owner: examples
+spec:
+  provider: local
+  app:
+    enabled: false
+  apps:
+    - name: ingest
+      components:
+        - name: intake
+          type: service
+          build: {context: reference}
+          env: {SERVICE_NAME: intake}
+          health: {readiness: /readyz, liveness: /healthz}
+          metrics: {path: /metrics}
+          expose: {host: ingest.localtest.me}
+          uses: [events]                # EVENTS_URL=nats://events:4222
+        - name: processor
+          type: worker
+          build: {context: reference}
+          replicas: 2
+          env: {SERVICE_NAME: processor, PORT: "9100"}
+          metrics: {path: /metrics, port: 9100}
+          uses: [events, store]
+        - name: sweeper
+          type: cronjob
+          image: busybox:1.37.0
+          runAsUser: 65534              # the image's own user is root, which golden-k8 refuses
+          schedule: "*/10 * * * *"
+          command: [sh, -c, "echo sweeping"]
+          uses: [store]
+        - name: events
+          type: nats
+          storage: 1Gi
+        - name: store
+          type: postgres

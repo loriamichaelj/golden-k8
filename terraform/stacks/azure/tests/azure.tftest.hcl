@@ -34,7 +34,7 @@ run "defaults" {
     error_message = "cluster name should be golden-<metadata.name>"
   }
   assert {
-    condition     = output.app_url == "http://hello.example.com"
+    condition     = output.app_url == "http://reference.example.com"
     error_message = "unexpected app_url"
   }
 }

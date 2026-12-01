@@ -1,6 +1,7 @@
 # Tests the reusable golden-path.yml exactly as other repositories call it:
-# local-ci end to end on kind; the cloud examples rendered and schema-checked
-# with no credentials. "aws" uses checkout: remote (golden-repository and
+# local-ci and two architecture examples (microservices, event-driven: both
+# with their own images, a database, Redis or NATS) end to end on kind; the
+# cloud examples rendered and schema-checked with no credentials. "aws" uses checkout: remote (golden-repository and
 # golden-ref, as other repositories resolve it), pointed at this commit; the
 # others use checkout: auto (the caller's own commit, as template copies do).
 #
@@ -30,12 +31,14 @@ jobs:
       matrix:
         include:
           - {name: local-ci, env: local-ci, apply: true}
+          - {name: microservices, file: examples/architectures/environments/microservices.yaml, apply: true}
+          - {name: event-driven, file: examples/architectures/environments/event-driven.yaml, apply: true}
           - {name: "aws, remote checkout", env: aws-example, checkout: remote}
           - {name: gcp, env: gcp-example}
           - {name: azure, env: azure-example}
     uses: ./.github/workflows/golden-path.yml
     with:
-      config-file: environments/${{ matrix.env }}.yaml
+      config-file: ${{ matrix.file || format('environments/{0}.yaml', matrix.env) }}
       apply: ${{ matrix.apply || false }}
       checkout: ${{ matrix.checkout || 'auto' }}
       golden-repository: ${{ github.repository }}

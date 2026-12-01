@@ -69,7 +69,7 @@ repos:
         name: config contract tests
         entry: mise exec -- scripts/test-config.sh
         language: system
-        files: ^(schema/|environments/|tests/schema/|scripts/(config|test-config)\.sh$)
+        files: ^(schema/|environments/|examples/|tests/schema/|scripts/(config|test-config)\.sh$)
         pass_filenames: false
 
       # --- Shell ---
@@ -106,13 +106,13 @@ repos:
         name: app manifests (kustomize + kubeconform)
         entry: mise exec -- scripts/test-manifests.sh
         language: system
-        files: ^(k8s/app/|scripts/test-manifests\.sh$)
+        files: ^(k8s/reference/|scripts/test-manifests\.sh$)
         pass_filenames: false
 
       # --- Go ---
       - id: golangci-lint
         name: golangci-lint
-        entry: mise exec -- bash -c 'cd app && golangci-lint run ./...'
+        entry: mise exec -- bash -c 'cd reference && golangci-lint run ./...'
         language: system
-        files: ^app/.*\.go$
+        files: ^reference/.*\.go$
         pass_filenames: false

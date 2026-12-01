@@ -21,6 +21,6 @@ output "contract" {
 }
 
 output "app_url" {
-  description = "Where the sample app will be reachable once deployed (gateway exposed on localhost)."
+  description = "Where the reference service will be reachable once deployed (gateway exposed on localhost)."
   value       = "http://${local.spec.app.expose.host}${try(local.overrides.hostHttpPort, 80) == 80 ? "" : ":${local.overrides.hostHttpPort}"}"
 }

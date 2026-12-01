@@ -1,0 +1,46 @@
+# Defaults per component type for spec.apps[].components[], applied by
+# scripts/config.sh after the layers in this directory are merged (the layers
+# replace arrays instead of merging them, so list entries get theirs here).
+# Not a layer: nothing else reads this file.
+service:
+  resources: small
+  port: 8080
+  replicas: 1
+  autoscaling:
+    enabled: false
+    maxReplicas: 4
+  health:
+    readiness: /
+    liveness: /
+  internetEgress: false
+  command: []
+  args: []
+  env: {}
+  envFromSecrets: []
+  uses: []
+worker:
+  resources: small
+  replicas: 1
+  internetEgress: false
+  command: []
+  args: []
+  env: {}
+  envFromSecrets: []
+  uses: []
+cronjob:
+  resources: small
+  internetEgress: false
+  command: []
+  args: []
+  env: {}
+  envFromSecrets: []
+  uses: []
+postgres:
+  resources: small
+  storage: 1Gi
+redis:
+  resources: small
+  storage: 1Gi
+nats:
+  resources: small
+  storage: 1Gi

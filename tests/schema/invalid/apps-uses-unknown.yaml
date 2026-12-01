@@ -1,0 +1,11 @@
+# expect: is not a component of this application
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      components:
+        - {name: web, type: service, image: "a/b:1", uses: [api]}

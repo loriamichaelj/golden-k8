@@ -1,0 +1,11 @@
+# expect: spec.apps[monitoring]: the name is a namespace
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: monitoring
+      components:
+        - {name: web, type: service, image: "a/b:1"}

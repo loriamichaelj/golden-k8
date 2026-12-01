@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   # Runs end to end on a kind cluster inside the GitHub runner: creates the
-  # cluster, installs the platform and the sample app, runs the smoke tests,
+  # cluster, installs the platform and the reference service, runs the smoke tests,
   # then deletes the cluster. No cloud account needed.
   dev:
     uses: loriamichaelj/golden-k8/.github/workflows/golden-path.yml@v1

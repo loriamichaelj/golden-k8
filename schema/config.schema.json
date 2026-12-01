@@ -10,7 +10,7 @@
       "properties": {
         "metadata": { "required": ["name", "owner", "tags"] },
         "spec": {
-          "required": ["provider", "cluster", "observability", "app", "pipeline"],
+          "required": ["provider", "cluster", "observability", "app", "apps", "pipeline"],
           "properties": {
             "cluster": { "required": ["providerOverrides"] },
             "observability": {
@@ -20,6 +20,45 @@
             "app": {
               "required": ["enabled", "image", "replicas", "expose"],
               "properties": { "expose": { "required": ["enabled", "host"] } }
+            },
+            "apps": {
+              "items": {
+                "properties": {
+                  "components": {
+                    "items": {
+                      "allOf": [
+                        {
+                          "if": { "properties": { "type": { "const": "service" } }, "required": ["type"] },
+                          "then": {
+                            "required": ["resources", "command", "args", "env", "envFromSecrets", "internetEgress", "uses", "image", "port", "replicas", "autoscaling", "health"],
+                            "properties": {
+                              "autoscaling": { "required": ["enabled", "maxReplicas"] },
+                              "health": { "required": ["readiness", "liveness"] },
+                              "expose": { "required": ["host", "path", "stripPrefix", "smokePath"] }
+                            }
+                          }
+                        },
+                        {
+                          "if": { "properties": { "type": { "const": "worker" } }, "required": ["type"] },
+                          "then": { "required": ["resources", "command", "args", "env", "envFromSecrets", "internetEgress", "uses", "image", "replicas"] }
+                        },
+                        {
+                          "if": { "properties": { "type": { "const": "cronjob" } }, "required": ["type"] },
+                          "then": { "required": ["resources", "command", "args", "env", "envFromSecrets", "internetEgress", "uses", "image", "schedule"] }
+                        },
+                        {
+                          "if": { "properties": { "type": { "enum": ["postgres", "redis", "nats"] } }, "required": ["type"] },
+                          "then": { "required": ["resources", "storage"] }
+                        },
+                        {
+                          "if": { "required": ["build"] },
+                          "then": { "properties": { "build": { "required": ["context", "dockerfile"] } } }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
             },
             "pipeline": { "required": ["apply"] }
           },

@@ -29,4 +29,4 @@ spec:
   app:
     replicas: 3
     expose:
-      host: hello.example.com
+      host: reference.example.com

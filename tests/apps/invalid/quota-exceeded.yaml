@@ -1,0 +1,14 @@
+# expect: does not fit the per-application namespace quota
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: apps-quota
+spec:
+  provider: local
+  app:
+    enabled: false
+  apps:
+    - name: big
+      components:
+        - {name: a, type: service, image: "ghcr.io/acme/a:1", replicas: 8, resources: large}
+        - {name: b, type: service, image: "ghcr.io/acme/b:1", replicas: 8, resources: large}

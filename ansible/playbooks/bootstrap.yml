@@ -21,5 +21,7 @@
     - role: namespaces
     - role: gateway
     - role: observability
-    - role: app
+    - role: reference
       when: golden_config.spec.app.enabled
+    - role: workloads
+      when: golden_config.spec.apps | length > 0

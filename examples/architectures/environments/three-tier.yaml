@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=../../../schema/golden.schema.json
+# Three tiers: a web front end, an API and a database. Only the web tier is
+# published on the Gateway; the API is reachable from the web tier alone and
+# the database from the API alone.
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: three-tier
+  owner: examples
+spec:
+  provider: local
+  app:
+    enabled: false
+  apps:
+    - name: portal
+      components:
+        - name: web
+          type: service
+          build: {context: reference}
+          env:
+            SERVICE_NAME: web
+            UPSTREAM_URL: http://api:8080   # what "uses: [api]" would give as API_URL
+          health: {readiness: /readyz, liveness: /healthz}
+          metrics: {path: /metrics}
+          expose: {host: portal.localtest.me, smokePath: /chain}
+          uses: [api]
+        - name: api
+          type: service
+          build: {context: reference}
+          replicas: 2
+          env:
+            SERVICE_NAME: api
+          health: {readiness: /readyz, liveness: /healthz}
+          metrics: {path: /metrics}
+          uses: [db]
+        - name: db
+          type: postgres
