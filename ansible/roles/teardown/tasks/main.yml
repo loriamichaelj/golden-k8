@@ -39,6 +39,19 @@
     wait_timeout: 120
   when: teardown_gatewayclass.resources | length > 0
 
+# Every release this provider can get, whatever the current profile: the
+# environment may have been installed with another one.
+- name: Select the Helm releases to uninstall
+  ansible.builtin.set_fact:
+    teardown_releases: >-
+      {%- set selected = [] -%}
+      {%- for release in golden_release_catalog -%}
+      {%-   if golden_provider in release.providers | default([golden_provider]) -%}
+      {%-     set _ = selected.append(release) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ selected | reverse | list }}
+
 - name: Uninstall golden-k8 Helm releases
   kubernetes.core.helm:
     name: "{{ item.name }}"
@@ -48,7 +61,7 @@
     context: "{{ golden_contract.kube_context }}"
     state: absent
     wait: true
-  loop: "{{ golden_releases | reverse | list }}"
+  loop: "{{ teardown_releases }}"
   loop_control:
     label: "{{ item.name }}"
 
@@ -90,7 +103,7 @@
          | list }}
   ansible.builtin.debug:
     msg:
-      - "removed: Gateway, GatewayClass, releases {{ golden_releases | map(attribute='name') | join(', ') }}"
+      - "removed: Gateway, GatewayClass, releases {{ teardown_releases | map(attribute='name') | join(', ') }}"
       - "removed namespaces: {{ teardown_removed | join(', ') or 'none' }}"
       - >-
         kept: the cluster, every unmanaged namespace, and {{ teardown_left | length }} CRDs from the charts

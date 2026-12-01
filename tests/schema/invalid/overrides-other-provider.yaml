@@ -1,0 +1,11 @@
+# expect: $.spec.cluster.providerOverrides: 'lbAnnotations' is not one of ['hostHttpPort']
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: wrong-provider
+spec:
+  provider: local
+  cluster:
+    providerOverrides:
+      lbAnnotations:
+        example.com/a: b

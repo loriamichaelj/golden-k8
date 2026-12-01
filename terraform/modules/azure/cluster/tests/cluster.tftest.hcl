@@ -56,6 +56,10 @@ run "system_and_user_pools" {
     )
     error_message = "autoscaled Azure Linux nodes without public IPs"
   }
+  assert {
+    condition     = azurerm_kubernetes_cluster.this.default_node_pool[0].only_critical_addons_enabled
+    error_message = "with user pools, the system pool runs only critical add-ons"
+  }
 }
 
 run "cluster_settings" {
@@ -109,6 +113,10 @@ run "public_nodes_and_overrides" {
   assert {
     condition     = length(azurerm_kubernetes_cluster_node_pool.user) == 0
     error_message = "a single pool is only the system pool"
+  }
+  assert {
+    condition     = !azurerm_kubernetes_cluster.this.default_node_pool[0].only_critical_addons_enabled
+    error_message = "a single system pool must also run workloads"
   }
   assert {
     condition     = jsonencode(tolist(azurerm_kubernetes_cluster.this.api_server_access_profile[0].authorized_ip_ranges)) == jsonencode(["203.0.113.0/24"]) && azurerm_kubernetes_cluster.this.sku_tier == "Standard"

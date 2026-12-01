@@ -438,20 +438,25 @@ jobs:
           GCP_SERVICE_ACCOUNT: ${{ inputs.oidc-gcp-service-account }}
           AZURE_CLIENT_ID: ${{ inputs.oidc-azure-client-id }}
           AZURE_TENANT_ID: ${{ inputs.oidc-azure-tenant-id }}
+        # Each cloud's default audience for GitHub's OIDC tokens, so its trust
+        # policy needs no custom audience.
         run: |
-          token="$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=${PROVIDER}" | jq -r .value)"
+          oidc_token() { # <audience> → the runner's OIDC token for it
+            curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$(printf '%s' "$1" | jq -sRr @uri)" | jq -r .value
+          }
           case "$PROVIDER" in
             aws)
-              printf '%s' "$token" > "$RUNNER_TEMP/oidc-token"
+              oidc_token sts.amazonaws.com > "$RUNNER_TEMP/oidc-token"
               { echo "AWS_ROLE_ARN=$AWS_ROLE_ARN"; echo "AWS_WEB_IDENTITY_TOKEN_FILE=$RUNNER_TEMP/oidc-token"; } >> "$GITHUB_ENV" ;;
             gcp)
-              printf '%s' "$token" > "$RUNNER_TEMP/oidc-token"
+              oidc_token "https://iam.googleapis.com/$GCP_PROVIDER" > "$RUNNER_TEMP/oidc-token"
               gcloud iam workload-identity-pools create-cred-config "$GCP_PROVIDER" \
                 --service-account="$GCP_SERVICE_ACCOUNT" --credential-source-file="$RUNNER_TEMP/oidc-token" \
                 --output-file="$RUNNER_TEMP/gcp-credentials.json"
               echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/gcp-credentials.json" >> "$GITHUB_ENV" ;;
             azure)
+              # azurerm requests its own token (audience api://AzureADTokenExchange).
               { echo "ARM_USE_OIDC=true"; echo "ARM_CLIENT_ID=$AZURE_CLIENT_ID"; echo "ARM_TENANT_ID=$AZURE_TENANT_ID"; } >> "$GITHUB_ENV" ;;
           esac
 

@@ -14,9 +14,12 @@ spec:
   hostnames:
     - hello.localtest.me
   rules:
+    # Only the public endpoint. /metrics, /healthz and /readyz stay inside the
+    # cluster (Prometheus and the kubelet reach the pods directly); anything
+    # else gets the Gateway's 404.
     - matches:
         - path:
-            type: PathPrefix
+            type: Exact
             value: /
       backendRefs:
         - name: hello

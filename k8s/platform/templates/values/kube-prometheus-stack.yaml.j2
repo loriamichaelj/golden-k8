@@ -77,6 +77,19 @@ prometheus:
   prometheusSpec:
     retention: {{ golden_config.spec.observability.retentionDays }}d
     retentionSize: {{ '1GB' if lite else '5GB' }}
+    # Metrics survive pod restarts. The volume leaves headroom over
+    # retentionSize for the WAL. Storage class from the outputs contract;
+    # empty means the cluster's default (preflight checks it exists).
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+{% if golden_contract.storage_class %}
+          storageClassName: {{ golden_contract.storage_class }}
+{% endif %}
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: {{ '2Gi' if lite else '8Gi' }}
     scrapeInterval: {{ '30s' if lite else '15s' }}
     evaluationInterval: {{ '30s' if lite else '15s' }}
     # Pick up ServiceMonitors, PodMonitors and rules from every namespace,
