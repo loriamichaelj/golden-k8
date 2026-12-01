@@ -1,7 +1,12 @@
-# golden-k8 golden path: one parameter file → validated config → Terraform
-# checks → either a full local run (kind cluster, platform, app, smoke tests,
-# teardown) or, for every other provider, rendered and schema-checked
-# manifests. Nothing is ever provisioned in a cloud account.
+# golden-k8 golden path: one parameter file → validated config → either a
+# full local run (kind cluster, platform, app, smoke tests, teardown) or, for
+# every other provider, rendered and schema-checked manifests. Terraform
+# checks run alongside: a failure fails the run without holding the deploy
+# back. Nothing is ever provisioned in a cloud account.
+#
+#   config ──┬── terraform     (validate + mocked tests for the provider)
+#            ├── deploy        (provider local with apply: kind, smoke tests)
+#            └── render        (everything else)
 #
 # Call it from another repository:
 #   jobs:
@@ -121,15 +126,19 @@ jobs:
           path: .golden-k8
           persist-credentials: false
 
+      # Only what make config needs: the job sits in front of everything else.
       - name: Setup tools
         if: steps.golden.outputs.root == '.'
         uses: ./.github/actions/setup-tools
+        with:
+          tools: yq python uv pipx:check-jsonschema
 
       - name: Setup tools (golden-k8 checkout)
         if: steps.golden.outputs.root != '.'
         uses: ./.golden-k8/.github/actions/setup-tools
         with:
           root: .golden-k8
+          tools: yq python uv pipx:check-jsonschema
 
       - name: Validate and normalize the parameter file
         id: config
@@ -235,7 +244,7 @@ jobs:
 
   deploy:
     name: deploy + smoke (kind)
-    needs: [config, terraform]
+    needs: config
     if: needs.config.outputs.path == 'apply'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -275,8 +284,14 @@ jobs:
           name: golden-config-${{ needs.config.outputs.name }}
           path: ${{ needs.config.outputs.root }}/build
 
-      - name: Create the kind cluster
-        run: mise exec -- scripts/infra.sh up build/config.json
+      # The image builds while kind starts (~20s of ~45s); the load step below
+      # reuses Docker's build cache.
+      - name: Create the kind cluster (the app image builds alongside)
+        run: |
+          mise exec -- scripts/image.sh build/config.json --build-only > "$RUNNER_TEMP/image-build.log" 2>&1 &
+          build=$!
+          mise exec -- scripts/infra.sh up build/config.json
+          wait "$build" || { cat "$RUNNER_TEMP/image-build.log"; exit 1; }
 
       - name: Render and schema-check everything that will be applied
         run: mise exec -- scripts/render.sh build/config.json
@@ -325,7 +340,7 @@ jobs:
 
   render:
     name: render + schema check
-    needs: [config, terraform]
+    needs: config
     if: needs.config.outputs.path == 'render'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
