@@ -1,13 +1,13 @@
-# The golden path, exactly as other repositories call it (golden-path.yml):
+# Tests the reusable golden-path.yml exactly as other repositories call it:
 # local-ci end to end on kind; the cloud examples rendered and schema-checked
-# with no credentials. "aws" takes the remote path (golden-k8 checked out a
-# second time at this commit) to keep that tested; the others use the copy
-# already checked out.
+# with no credentials. "aws" uses checkout: remote (golden-repository and
+# golden-ref, as other repositories resolve it), pointed at this commit; the
+# others use checkout: auto (the caller's own commit, as template copies do).
 #
 # Its own workflow, so the kind run starts at once instead of waiting for the
 # checks in ci.yml: it is the longest job, and those checks fail the commit
 # just the same.
-name: golden path
+name: golden-path-test
 
 on:
   pull_request:

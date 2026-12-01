@@ -6,9 +6,9 @@
 #   app             Go unit tests + every Kustomize overlay through kubeconform
 #   secrets         gitleaks over the full history
 #
-# The other workflows run alongside:
-#   golden-path-ci.yml   the golden path as other repositories call it (kind, renders)
-#   security.yml         Trivy + Checkov, SARIF to code scanning
+# The other workflows run alongside (see README.md in this directory):
+#   golden-path-test.yml   golden-path.yml as other repositories call it (kind, renders)
+#   security-scan.yml      Trivy + Checkov, SARIF to code scanning
 #
 # Nothing here has cloud credentials or creates cloud resources.
 name: ci
@@ -26,18 +26,21 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Jobs share their checkout and tool setup steps (YAML anchors, defined in lint).
 jobs:
   lint:
     name: lint
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Setup tools
+      - &setup-tools
+        name: Setup tools
         uses: ./.github/actions/setup-tools
 
       - name: Lint
@@ -53,13 +56,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup tools
-        uses: ./.github/actions/setup-tools
+      - *checkout
+      - *setup-tools
 
       - name: Config contract tests
         run: make test-config
@@ -72,13 +70,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup tools
-        uses: ./.github/actions/setup-tools
+      - *checkout
+      - *setup-tools
 
       - name: Terraform tests (every module and stack, mocked providers)
         run: make test-terraform
@@ -103,13 +96,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup tools
-        uses: ./.github/actions/setup-tools
+      - *checkout
+      - *setup-tools
 
       - name: Go unit tests (race detector)
         run: make test-app
