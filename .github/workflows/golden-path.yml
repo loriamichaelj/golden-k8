@@ -168,6 +168,7 @@ jobs:
           fi
           smoke=false
           if [ "$(get .spec.app.enabled)" = true ] && [ "$(get .spec.app.expose.enabled)" = true ]; then smoke=true; fi
+          if [ "$(get '.spec.apps | length')" -gt 0 ]; then smoke=true; fi
           {
             echo "provider=$provider"
             echo "name=$name"
@@ -241,7 +242,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment: ci
+    env:
+      # spec.apps[].components[].build.context is relative to the caller's repository.
+      GOLDEN_SOURCE_ROOT: ${{ github.workspace }}
     steps:
+      # The caller's own checkout comes first: it holds the build contexts, and
+      # a later checkout of the same path would delete .golden-k8.
+      - name: Checkout caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - *checkout-golden-k8
       - *setup-tools
       - &download-config
@@ -253,7 +263,7 @@ jobs:
 
       # The image builds while kind starts (~20s of ~45s); the load step below
       # reuses Docker's build cache.
-      - name: Create the kind cluster (the app image builds alongside)
+      - name: Create the kind cluster (the images build alongside)
         run: |
           mise exec -- scripts/image.sh build/config.json --build-only > "$RUNNER_TEMP/image-build.log" 2>&1 &
           build=$!
@@ -263,10 +273,10 @@ jobs:
       - name: Render and schema-check everything that will be applied
         run: mise exec -- scripts/render.sh build/config.json
 
-      - name: Build the app image (< 20 MB) and load it into kind
+      - name: Build the images (reference service < 20 MB) and load them into kind
         run: mise exec -- scripts/image.sh build/config.json
 
-      - name: Bootstrap platform and app (twice, second run must change nothing)
+      - name: Bootstrap platform and apps (twice, second run must change nothing)
         run: |
           mise exec -- scripts/playbook.sh bootstrap --check-idempotent
           printf "### Bootstrap\n\n✅ Two runs; the second reported \`changed=0\` (idempotent).\n" > build/summary/bootstrap.md
@@ -278,7 +288,7 @@ jobs:
           echo "HTTP $code"
           test "$code" = 404
 
-      - name: Smoke tests (app via the Gateway, Prometheus scrape, dashboard, HPA)
+      - name: Smoke tests (apps via the Gateway, Prometheus scrape, dashboard, HPA)
         if: needs.config.outputs.smoke == 'true'
         run: mise exec -- scripts/playbook.sh smoke
 
@@ -291,7 +301,8 @@ jobs:
           KUBECONFIG="$(mise exec -- yq -r '.kubeconfig_path' build/contract.json)"
           export KUBECONFIG
           mise exec -- kubectl get pods -A -o wide
-          mise exec -- kubectl -n apps describe deployment,hpa,httproute hello || true
+          mise exec -- kubectl get deployments,statefulsets,cronjobs,httproutes,networkpolicies -A -l app.kubernetes.io/managed-by=golden-k8 || true
+          mise exec -- kubectl -n reference describe deployment,hpa,httproute reference || true
           mise exec -- kubectl get events -A --sort-by=.lastTimestamp | tail -n 50
 
       - name: Job summary

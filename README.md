@@ -3,16 +3,16 @@
 [![ci](https://github.com/loriamichaelj/golden-k8/actions/workflows/ci.yml/badge.svg)](https://github.com/loriamichaelj/golden-k8/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/loriamichaelj/golden-k8)](https://github.com/loriamichaelj/golden-k8/releases)
 
-A cloud-agnostic **golden path**: one parameter file takes an environment from nothing to a running, observable app.
+A cloud-agnostic **golden path**: one parameter file takes an environment from nothing to running, observable apps: a monolith, three tiers, microservices, an event-driven system, or a mix.
 
 ```
-network → Kubernetes cluster → observability → sample app
+network → Kubernetes cluster → observability → your apps (or the bundled reference service)
 ```
 
 Built with GitHub Actions, Terraform, Ansible and Kubernetes manifests, for **AWS, GCP, Azure**, a **local kind cluster** or an **existing cluster**.
 
 - **Zero cost.** The full pipeline runs end to end on kind, locally and in CI. Cloud adapters are tested against mocked providers and never applied: no cloud account or credentials needed.
-- **Portable.** Only the network and cluster layer is provider-specific. Everything above it (Envoy Gateway, kube-prometheus-stack, the app) is the same everywhere.
+- **Portable.** Only the network and cluster layer is provider-specific. Everything above it (Envoy Gateway, kube-prometheus-stack, your apps) is the same everywhere.
 - **Reusable.** Call the workflow from your repository with `@v1`, or create a repository from this template.
 
 ## Quick start
@@ -21,12 +21,12 @@ Requires [mise](https://mise.jdx.dev) and a Docker engine (Docker Desktop, OrbSt
 
 ```sh
 make tools   # pinned tool versions from mise.toml
-make up      # kind cluster → app image → platform → app
+make up      # kind cluster → images → platform → reference service
 make smoke   # end-to-end checks
 make down    # destroy the cluster
 ```
 
-Then open http://hello.localtest.me and http://grafana.localtest.me (`make grafana` prints the login). `make help` lists every target.
+Then open http://reference.localtest.me and http://grafana.localtest.me (`make grafana` prints the login). `make help` lists every target.
 
 ## The parameter file
 
@@ -50,6 +50,50 @@ spec:
 
 `make render ENV=environments/aws-example.yaml` shows everything an environment would get, schema-checked, without a cluster.
 
+## Run your own apps
+
+Describe an application as components in `spec.apps`. Each application gets its own namespace on the shared platform, with a quota, default-deny network policies, the restricted Pod Security level, a route on the shared Gateway and Prometheus scraping.
+
+```yaml
+spec:
+  apps:
+    - name: shop
+      components:
+        - name: web
+          type: service                       # long-running, optionally published on the Gateway
+          image: ghcr.io/acme/shop-web:1.4.2  # or build: {context: services/web} on local clusters
+          expose: {host: shop.localtest.me}
+          uses: [api]                         # opens web → api, nothing else
+        - name: api
+          type: service
+          image: ghcr.io/acme/shop-api:1.4.2
+          expose: {host: shop.localtest.me, path: /api, stripPrefix: true}
+          uses: [db, events]                  # DB_URL, DB_PASSWORD, ..., EVENTS_URL are injected
+        - name: db
+          type: postgres                      # also: redis, nats (in-cluster, one replica, for dev and tests)
+        - name: events
+          type: nats
+        - name: processor
+          type: worker                        # no Service, no route: consumes events
+          image: ghcr.io/acme/shop-processor:1.4.2
+          uses: [events, db]
+        - name: nightly
+          type: cronjob
+          image: ghcr.io/acme/shop-report:1.4.2
+          schedule: "0 3 * * *"
+          uses: [db]
+```
+
+| Shape | Components | Example |
+|---|---|---|
+| Monolith | one `service`, a `postgres` | [`monolith.yaml`](examples/architectures/environments/monolith.yaml) |
+| Three tier | web → api → database, only web published | [`three-tier.yaml`](examples/architectures/environments/three-tier.yaml) |
+| Microservices | several `service`s on one host by path, each scaling alone | [`microservices.yaml`](examples/architectures/environments/microservices.yaml) |
+| Event driven | `service` → `nats` → `worker`s, a `cronjob` | [`event-driven.yaml`](examples/architectures/environments/event-driven.yaml) |
+| Several apps | any of the above side by side | [`combined.yaml`](examples/architectures/environments/combined.yaml) |
+
+What you get is the same on kind and in the cloud examples; the parameter file only names the cluster. [`examples/architectures/`](examples/architectures/) has the full field reference, how images reach the cluster, and how to try each shape with `make up`.
+
 ## Use it from your repository
 
 ```yaml
@@ -68,7 +112,7 @@ Each run validates the parameter file, runs the Terraform tests, then either dep
 ## Checks
 
 ```sh
-make validate   # lint, config contract, Terraform (mocked), guardrails, app tests, manifests
+make validate   # lint, config contract, Terraform (mocked), guardrails, reference service tests, manifests, architecture examples
 make security   # Trivy (fails on HIGH/CRITICAL) + Checkov, results in GitHub code scanning
 ```
 
@@ -79,9 +123,9 @@ environments/   parameter files
 schema/         JSON Schema and defaults
 terraform/      provider modules, root stacks, tests
 ansible/        bootstrap, smoke and teardown playbooks
-k8s/            platform releases and templates, app manifests (Kustomize)
-app/            sample Go service
-examples/       a caller repository
+k8s/            platform releases and templates, reference service (Kustomize), workload templates for spec.apps
+reference/      reference service (Go): the known-good workload that proves the platform
+examples/       a caller repository, one parameter file per application architecture
 ```
 
 Tool versions are pinned in [`mise.toml`](mise.toml) and used both locally and in CI.

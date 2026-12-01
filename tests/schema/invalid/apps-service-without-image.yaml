@@ -1,0 +1,11 @@
+# expect: is not valid under any of the given schemas
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      components:
+        - {name: web, type: service}

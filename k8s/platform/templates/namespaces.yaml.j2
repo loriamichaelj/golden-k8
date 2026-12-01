@@ -20,11 +20,11 @@ metadata:
   namespace: {{ ns.name }}
 spec:
   hard:
-    requests.cpu: "2"
-    requests.memory: 4Gi
-    limits.cpu: "4"
-    limits.memory: 8Gi
-    pods: "20"
+    requests.cpu: {{ golden_workloads.quota.requests.cpuM }}m
+    requests.memory: {{ golden_workloads.quota.requests.memMi }}Mi
+    limits.cpu: {{ golden_workloads.quota.limits.cpuM }}m
+    limits.memory: {{ golden_workloads.quota.limits.memMi }}Mi
+    pods: "{{ golden_workloads.quota.pods }}"
     services.loadbalancers: "0"
     services.nodeports: "0"
 ---
@@ -92,7 +92,7 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: prometheus
-{% if ns.gatewayAccess %}
+{% if ns.gatewayAccess and not ns.scopedGateway | default(false) %}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

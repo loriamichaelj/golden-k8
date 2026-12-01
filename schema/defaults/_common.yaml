@@ -15,10 +15,12 @@ spec:
       host: grafana.localtest.me
   app:
     enabled: true
-    image: golden-hello:dev
+    image: golden-reference:dev
     replicas: 2
     expose:
       enabled: true
-      host: hello.localtest.me
+      host: reference.localtest.me
+  # Your applications (see schema/defaults/components.yaml for component defaults).
+  apps: []
   pipeline:
     apply: false

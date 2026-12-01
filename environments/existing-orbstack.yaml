@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../schema/golden.schema.json
-# Deploy the platform and sample app onto OrbStack's built-in Kubernetes.
+# Deploy the platform and reference service onto OrbStack's built-in Kubernetes.
 # golden-k8 creates no cluster here, and only touches it when you confirm:
 #   make up    ENV=environments/existing-orbstack.yaml CONFIRM_EXISTING=yes
 #   make smoke CONFIRM_EXISTING=yes

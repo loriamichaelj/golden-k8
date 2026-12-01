@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=../../../schema/golden.schema.json
+# Several applications on one cluster: each gets its own namespace, quota and
+# network boundary, behind the same Gateway and the same monitoring.
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: combined
+  owner: examples
+spec:
+  provider: local
+  app:
+    enabled: false
+  apps:
+    - name: portal
+      components:
+        - name: web
+          type: service
+          build: {context: reference}
+          env: {SERVICE_NAME: web, UPSTREAM_URL: "http://api:8080"}
+          health: {readiness: /readyz, liveness: /healthz}
+          expose: {host: portal.localtest.me, smokePath: /chain}
+          uses: [api]
+        - name: api
+          type: service
+          build: {context: reference}
+          env: {SERVICE_NAME: api}
+          health: {readiness: /readyz, liveness: /healthz}
+          uses: [db]
+        - name: db
+          type: postgres
+    - name: ingest
+      components:
+        - name: intake
+          type: service
+          build: {context: reference}
+          env: {SERVICE_NAME: intake}
+          health: {readiness: /readyz, liveness: /healthz}
+          expose: {host: ingest.localtest.me}
+          uses: [events]
+        - name: processor
+          type: worker
+          build: {context: reference}
+          env: {SERVICE_NAME: processor}
+          uses: [events]
+        - name: events
+          type: nats

@@ -11,7 +11,7 @@
 # summary goes to build/summary/security.md.
 #
 # Scope: terraform/modules (every provider's network and cluster settings,
-# including the registry modules they wrap) and k8s/app. The stacks only feed
+# including the registry modules they wrap) and k8s/reference. The stacks only feed
 # the parameter file into those modules; scanners can't evaluate values that
 # come from a file at runtime, so scanning the stacks gives false positives.
 #
@@ -25,7 +25,7 @@ out="$ROOT/build/security"
 rm -rf "$out"
 mkdir -p "$out" "$ROOT/build/summary"
 
-targets=(terraform/modules k8s/app)
+targets=(terraform/modules k8s/reference)
 
 trivy_args=(config --disable-telemetry --skip-version-check --quiet
   --cache-dir "$ROOT/build/trivy-cache" --skip-dirs '**/.terraform' --ignorefile "$ROOT/.trivyignore")

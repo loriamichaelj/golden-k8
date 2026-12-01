@@ -1,0 +1,12 @@
+# expect: is exposed by more than one component
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      components:
+        - {name: web, type: service, image: "a/b:1", expose: {host: shop.localtest.me}}
+        - {name: api, type: service, image: "a/b:1", expose: {host: shop.localtest.me}}

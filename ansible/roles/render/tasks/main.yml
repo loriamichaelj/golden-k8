@@ -8,7 +8,7 @@
   loop:
     - "{{ render_dir }}/platform"
     - "{{ render_dir }}/values"
-    - "{{ render_dir }}/app"
+    - "{{ render_dir }}/reference"
     - "{{ render_dir }}/releases"
 
 - name: Render platform manifests
@@ -29,34 +29,81 @@
   loop_control:
     label: "{{ item.name }}"
 
-- name: Check there is an app overlay for the provider
+- name: Check there is a reference service overlay for the provider
   ansible.builtin.assert:
     that:
-      - (golden_app_dir ~ '/overlays/' ~ golden_provider) is ansible.builtin.directory
-    fail_msg: "No app overlay for provider {{ golden_provider }} (k8s/app/overlays/{{ golden_provider }})."
+      - (golden_reference_dir ~ '/overlays/' ~ golden_provider) is ansible.builtin.directory
+    fail_msg: "No overlay of the reference service for provider {{ golden_provider }} (k8s/reference/overlays/{{ golden_provider }})."
     quiet: true
   when: golden_config.spec.app.enabled
 
-- name: Render the app overlay
+- name: Render the reference service overlay
   ansible.builtin.template:
-    src: "{{ render_app_dir }}/overlay.yaml.j2"
-    dest: "{{ render_dir }}/app/kustomization.yaml"
+    src: "{{ render_reference_dir }}/overlay.yaml.j2"
+    dest: "{{ render_dir }}/reference/kustomization.yaml"
     mode: "0644"
   when: golden_config.spec.app.enabled
 
-- name: Build the app manifests with Kustomize
+- name: Build the reference service manifests with Kustomize
   ansible.builtin.command:
-    cmd: "kubectl kustomize {{ render_dir | quote }}/app"
+    cmd: "kubectl kustomize {{ render_dir | quote }}/reference"
   register: render_app_build
   changed_when: false
   when: golden_config.spec.app.enabled
 
-- name: Write the app manifests
+- name: Write the reference service manifests
   ansible.builtin.copy:
     content: "{{ render_app_build.stdout }}\n"
-    dest: "{{ render_dir }}/app.yaml"
+    dest: "{{ render_dir }}/reference.yaml"
     mode: "0644"
   when: golden_config.spec.app.enabled
+
+# spec.apps: every application's components, rendered from one template.
+# Each application namespace has the quota from k8s/workloads/presets.yaml:
+# fail here, with the numbers, instead of leaving pods Pending at apply time.
+- name: Check every application fits its namespace quota
+  vars:
+    render_usage: >-
+      {%- set out = [] -%}
+      {%- set q = golden_workloads.quota -%}
+      {%- for app in golden_config.spec.apps -%}
+      {%-   set n = namespace(req_cpu=0, req_mem=0, lim_cpu=0, lim_mem=0, pods=0) -%}
+      {%-   for c in app.components -%}
+      {%-     set r = golden_workloads.resources[c.resources] -%}
+      {%-     set surge = 1 if c.type in ['service', 'worker'] else 0 -%}
+      {%-     set low = c.replicas | default(1) -%}
+      {%-     set high = (c.autoscaling.maxReplicas if c.autoscaling is defined and c.autoscaling.enabled else low) -%}
+      {%-     set n.req_cpu = n.req_cpu + r.requests.cpuM * (low + surge) -%}
+      {%-     set n.req_mem = n.req_mem + r.requests.memMi * (low + surge) -%}
+      {%-     set n.lim_cpu = n.lim_cpu + r.limits.cpuM * (high + surge) -%}
+      {%-     set n.lim_mem = n.lim_mem + r.limits.memMi * (high + surge) -%}
+      {%-     set n.pods = n.pods + high + surge -%}
+      {%-   endfor -%}
+      {%-   if n.req_cpu > q.requests.cpuM or n.req_mem > q.requests.memMi
+              or n.lim_cpu > q.limits.cpuM or n.lim_mem > q.limits.memMi or n.pods > q.pods -%}
+      {%-     set _ = out.append(app.name ~ ': needs ' ~ n.req_cpu ~ 'm CPU / ' ~ n.req_mem ~ 'Mi requested, '
+                ~ n.lim_cpu ~ 'm / ' ~ n.lim_mem ~ 'Mi limits, ' ~ n.pods
+                ~ ' pods (with one extra pod per Deployment while it rolls out); the namespace allows '
+                ~ q.requests.cpuM ~ 'm / ' ~ q.requests.memMi ~ 'Mi, ' ~ q.limits.cpuM ~ 'm / '
+                ~ q.limits.memMi ~ 'Mi, ' ~ q.pods ~ ' pods') -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ out }}
+  ansible.builtin.assert:
+    that:
+      - render_usage | length == 0
+    fail_msg: >-
+      spec.apps does not fit the per-application namespace quota. {{ render_usage | join('. ') }}.
+      Use smaller resources or fewer replicas, or split the application in two.
+    quiet: true
+  when: golden_config.spec.apps | length > 0
+
+- name: Render the application manifests
+  ansible.builtin.template:
+    src: "{{ golden_workloads_dir }}/apps.yaml.j2"
+    dest: "{{ render_dir }}/apps.yaml"
+    mode: "0644"
+  when: golden_config.spec.apps | length > 0
 
 # make render only: the Helm releases as plain manifests, for schema checks
 # without a cluster (bootstrap installs the charts with these same values).

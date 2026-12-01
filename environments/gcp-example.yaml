@@ -28,6 +28,6 @@ spec:
         min: 1
         max: 5
   app:
-    image: ghcr.io/example/golden-hello:0.1.0
+    image: ghcr.io/example/golden-reference:0.1.0
     expose:
-      host: hello.example.com
+      host: reference.example.com

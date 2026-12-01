@@ -1,0 +1,14 @@
+# Kinds the application template can create (k8s/workloads/apps.yaml.j2):
+# anything of these kinds that golden-k8 applied earlier and the parameter
+# file no longer describes is deleted.
+workloads_pruned_kinds:
+  - {api: apps/v1, kind: Deployment}
+  - {api: apps/v1, kind: StatefulSet}
+  - {api: batch/v1, kind: CronJob}
+  - {api: v1, kind: Service}
+  - {api: gateway.networking.k8s.io/v1, kind: HTTPRoute}
+  - {api: autoscaling/v2, kind: HorizontalPodAutoscaler}
+  - {api: policy/v1, kind: PodDisruptionBudget}
+  - {api: networking.k8s.io/v1, kind: NetworkPolicy}
+  - {api: monitoring.coreos.com/v1, kind: ServiceMonitor}
+  - {api: monitoring.coreos.com/v1, kind: PodMonitor}

@@ -1,0 +1,11 @@
+# expect: False schema does not allow
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      components:
+        - {name: db, type: postgres, image: "postgres:18"}

@@ -4,6 +4,6 @@ output "contract" {
 }
 
 output "app_url" {
-  description = "Where the sample app will be reachable once deployed."
+  description = "Where the reference service will be reachable once deployed."
   value       = "http://${local.spec.app.expose.host}${local.host_http_port == 80 ? "" : ":${local.host_http_port}"}"
 }

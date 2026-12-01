@@ -3,10 +3,25 @@
   ansible.builtin.set_fact:
     golden_config: "{{ lookup('ansible.builtin.file', golden_build_dir ~ '/config.json') | from_json }}"
     golden_contract: "{{ lookup('ansible.builtin.file', golden_contract_path) | from_json }}"
-    golden_namespaces: "{{ (lookup('ansible.builtin.file', golden_platform_dir ~ '/namespaces.yaml') | from_yaml).namespaces }}"
+    golden_platform_namespaces: "{{ (lookup('ansible.builtin.file', golden_platform_dir ~ '/namespaces.yaml') | from_yaml).namespaces }}"
+    golden_workloads: "{{ lookup('ansible.builtin.file', golden_workloads_dir ~ '/presets.yaml') | from_yaml }}"
     golden_release_catalog: "{{ (lookup('ansible.builtin.file', golden_platform_dir ~ '/releases.yaml') | from_yaml).releases }}"
     # Written by make image (local only); absent elsewhere.
     golden_image: "{{ (lookup('ansible.builtin.file', golden_build_dir ~ '/image.json', errors='ignore') or '{}') | from_json }}"
+    # image reference -> image ID of every image make image built (reference service and spec.apps).
+    golden_images: "{{ (lookup('ansible.builtin.file', golden_build_dir ~ '/images.json', errors='ignore') or '{}') | from_json }}"
+
+# One namespace per application, next to the platform's own. Pods of an
+# application get gateway access only through per-component policies.
+- name: Add the application namespaces
+  ansible.builtin.set_fact:
+    golden_namespaces: >-
+      {%- set all = golden_platform_namespaces | list -%}
+      {%- for app in golden_config.spec.apps -%}
+      {%-   set exposed = app.components | selectattr('expose', 'defined') | list -%}
+      {%-   set _ = all.append({'name': app.name, 'tier': 'workload', 'gatewayAccess': exposed | length > 0, 'scopedGateway': true}) -%}
+      {%- endfor -%}
+      {{ all }}
 
 # build/ holds one environment at a time: never act on a cluster created for
 # another parameter file (e.g. make render ENV=b after make up ENV=a).

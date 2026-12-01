@@ -43,7 +43,7 @@ run "default_single_node" {
     error_message = "API server must only listen on localhost"
   }
   assert {
-    condition     = output.app_url == "http://hello.localtest.me"
+    condition     = output.app_url == "http://reference.localtest.me"
     error_message = "unexpected app_url"
   }
 }
@@ -99,7 +99,7 @@ run "host_port_override" {
     error_message = "providerOverrides.hostHttpPort should change the host port"
   }
   assert {
-    condition     = output.app_url == "http://hello.localtest.me:8080"
+    condition     = output.app_url == "http://reference.localtest.me:8080"
     error_message = "app_url should include a non-default port"
   }
 }

@@ -4,7 +4,7 @@ output "contract" {
 }
 
 output "app_url" {
-  description = "Where the sample app will be reachable once deployed (point DNS at the load balancer)."
+  description = "Where the reference service will be reachable once deployed (point DNS at the load balancer)."
   value       = "http://${local.spec.app.expose.host}"
 }
 

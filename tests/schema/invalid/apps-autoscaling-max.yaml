@@ -1,0 +1,11 @@
+# expect: autoscaling.maxReplicas: must be >= replicas
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      components:
+        - {name: web, type: service, image: "a/b:1", replicas: 5, autoscaling: {enabled: true, maxReplicas: 3}}

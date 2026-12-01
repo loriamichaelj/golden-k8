@@ -44,7 +44,7 @@ __pycache__/
 *.pyc
 
 # --- Go ---
-app/bin/
+reference/bin/
 *.test
 *.out
 coverage.*

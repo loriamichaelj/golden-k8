@@ -1,0 +1,575 @@
+# Rendered by golden-k8 (role: render). Do not edit build/ output.
+# Everything spec.apps describes: one block per component, plus the network
+# policies that open exactly the paths between them. The namespaces (quota,
+# limits, default-deny, Pod Security) come from platform/namespaces.yaml.
+{% set cloud = golden_provider in ['aws', 'gcp', 'azure'] %}
+{% set res = golden_workloads.resources %}
+{% set backing = golden_workloads.backing %}
+{% set storage_class = golden_contract.storage_class | default('', true) %}
+{% set private_ranges = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '169.254.0.0/16'] %}
+{% macro labels(app, c) %}
+app.kubernetes.io/name: {{ c.name }}
+app.kubernetes.io/instance: {{ app.name }}
+app.kubernetes.io/part-of: {{ app.name }}
+app.kubernetes.io/managed-by: golden-k8
+golden-k8/component-type: {{ c.type }}
+{% endmacro %}
+{% macro selector(app, c) %}
+app.kubernetes.io/name: {{ c.name }}
+app.kubernetes.io/instance: {{ app.name }}
+{% endmacro %}
+{% macro resources(c) %}
+requests:
+  cpu: {{ res[c.resources].requests.cpuM }}m
+  memory: {{ res[c.resources].requests.memMi }}Mi
+limits:
+  cpu: {{ res[c.resources].limits.cpuM }}m
+  memory: {{ res[c.resources].limits.memMi }}Mi
+{% endmacro %}
+{% macro container_security() %}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities:
+  drop: [ALL]
+{% endmacro %}
+{# Spread replicas over nodes, and over zones on the cloud providers. #}
+{% macro spread(app, c) %}
+- maxSkew: 1
+  topologyKey: kubernetes.io/hostname
+  whenUnsatisfiable: ScheduleAnyway
+  labelSelector:
+    matchLabels:
+      {{ selector(app, c) | trim | indent(6) }}
+{% if cloud %}
+- maxSkew: 1
+  topologyKey: topology.kubernetes.io/zone
+  whenUnsatisfiable: ScheduleAnyway
+  labelSelector:
+    matchLabels:
+      {{ selector(app, c) | trim | indent(6) }}
+{% endif %}
+{% endmacro %}
+{% macro container(c, env, envfrom) %}
+- name: {{ c.name }}
+  image: {{ c.image }}
+{% if c.build is defined %}
+  imagePullPolicy: Never
+{% endif %}
+{% if c.command %}
+  command: {{ c.command | to_json }}
+{% endif %}
+{% if c.args %}
+  args: {{ c.args | to_json }}
+{% endif %}
+{% if c.type == 'service' %}
+  ports:
+    - name: http
+      containerPort: {{ c.port }}
+{% if c.metrics is defined and c.metrics.port is defined and c.metrics.port != c.port %}
+    - name: metrics
+      containerPort: {{ c.metrics.port }}
+{% endif %}
+{% elif c.metrics is defined %}
+  ports:
+    - name: metrics
+      containerPort: {{ c.metrics.port }}
+{% endif %}
+{% if env %}
+  env: {{ env | to_json }}
+{% endif %}
+{% if envfrom %}
+  envFrom: {{ envfrom | to_json }}
+{% endif %}
+{% if c.type == 'service' %}
+  startupProbe:
+    httpGet: {path: {{ c.health.readiness }}, port: http}
+    periodSeconds: 2
+    failureThreshold: 60
+  readinessProbe:
+    httpGet: {path: {{ c.health.readiness }}, port: http}
+    periodSeconds: 5
+    failureThreshold: 2
+  livenessProbe:
+    httpGet: {path: {{ c.health.liveness }}, port: http}
+    periodSeconds: 10
+    failureThreshold: 3
+{% endif %}
+  resources:
+    {{ resources(c) | trim | indent(4) }}
+  securityContext:
+    {{ container_security() | trim | indent(4) }}
+  volumeMounts:
+    - {name: tmp, mountPath: /tmp}
+{% endmacro %}
+{% macro pod(c, env, envfrom) %}
+automountServiceAccountToken: false
+enableServiceLinks: false
+securityContext:
+  runAsNonRoot: true
+{% if c.runAsUser is defined %}
+  runAsUser: {{ c.runAsUser }}
+{% endif %}
+  seccompProfile:
+    type: RuntimeDefault
+containers:
+  {{ container(c, env, envfrom) | trim | indent(2) }}
+volumes:
+  - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+{% endmacro %}
+{% for app in golden_config.spec.apps %}
+{% set comps = app.components %}
+{% for c in comps %}
+{# Components that connect to this one. #}
+{% set users = [] %}
+{% for o in comps %}
+{% if c.name in (o.uses | default([])) %}
+{% set _ = users.append(o) %}
+{% endif %}
+{% endfor %}
+{% set data = c.type in ['postgres', 'redis', 'nats'] %}
+{% set uses = c.uses | default([]) %}
+{% set internet = c.internetEgress | default(false) %}
+{% set port = backing[c.type].port if data else (c.port | default(0)) %}
+{% if not data %}
+{# ---- workloads: service, worker, cronjob ---- #}
+{# Environment: connection settings of what it uses, then its own. #}
+{% set env = [] %}
+{% for u in uses %}
+{% set t = comps | selectattr('name', 'equalto', u) | first %}
+{% set p = u | upper | replace('-', '_') %}
+{% if t.type == 'service' %}
+{% set _ = env.append({'name': p ~ '_URL', 'value': 'http://' ~ u ~ ':' ~ t.port}) %}
+{% elif t.type == 'postgres' %}
+{% set _ = env.append({'name': p ~ '_HOST', 'value': u}) %}
+{% set _ = env.append({'name': p ~ '_PORT', 'value': '5432'}) %}
+{% set _ = env.append({'name': p ~ '_NAME', 'valueFrom': {'secretKeyRef': {'name': u ~ '-credentials', 'key': 'database'}}}) %}
+{% set _ = env.append({'name': p ~ '_USER', 'valueFrom': {'secretKeyRef': {'name': u ~ '-credentials', 'key': 'username'}}}) %}
+{% set _ = env.append({'name': p ~ '_PASSWORD', 'valueFrom': {'secretKeyRef': {'name': u ~ '-credentials', 'key': 'password'}}}) %}
+{% set _ = env.append({'name': p ~ '_URL', 'valueFrom': {'secretKeyRef': {'name': u ~ '-credentials', 'key': 'url'}}}) %}
+{% elif t.type == 'redis' %}
+{% set _ = env.append({'name': p ~ '_HOST', 'value': u}) %}
+{% set _ = env.append({'name': p ~ '_PORT', 'value': '6379'}) %}
+{% set _ = env.append({'name': p ~ '_PASSWORD', 'valueFrom': {'secretKeyRef': {'name': u ~ '-credentials', 'key': 'password'}}}) %}
+{% set _ = env.append({'name': p ~ '_URL', 'valueFrom': {'secretKeyRef': {'name': u ~ '-credentials', 'key': 'url'}}}) %}
+{% elif t.type == 'nats' %}
+{% set _ = env.append({'name': p ~ '_URL', 'value': 'nats://' ~ u ~ ':4222'}) %}
+{% endif %}
+{% endfor %}
+{% set envfrom = [] %}
+{% for s in c.envFromSecrets %}
+{% set _ = envfrom.append({'secretRef': {'name': s}}) %}
+{% endfor %}
+{% set own_names = c.env.keys() | list %}
+{% set env = env | rejectattr('name', 'in', own_names) | list %}
+{% for key in c.env | dictsort %}
+{% set _ = env.append({'name': key[0], 'value': key[1]}) %}
+{% endfor %}
+{% set built = c.build is defined and (golden_images[c.image] | default('')) != '' %}
+{% set autoscaled = c.type == 'service' and c.autoscaling.enabled %}
+{% set many = c.type == 'service' and (autoscaled or c.replicas > 1) %}
+{% if c.type in ['service', 'worker'] %}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ c.name }}
+  namespace: {{ app.name }}
+  labels:
+    {{ labels(app, c) | trim | indent(4) }}
+spec:
+{% if not autoscaled %}
+  replicas: {{ c.replicas }}
+{% endif %}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{ selector(app, c) | trim | indent(6) }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        {{ labels(app, c) | trim | indent(8) }}
+{% if built %}
+      annotations:
+        golden-k8/image-id: "{{ golden_images[c.image] }}"
+{% endif %}
+    spec:
+      terminationGracePeriodSeconds: 30
+      topologySpreadConstraints:
+        {{ spread(app, c) | trim | indent(8) }}
+      {{ pod(c, env, envfrom) | trim | indent(6) }}
+{% endif %}
+{% if c.type == 'service' %}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ c.name }}
+  namespace: {{ app.name }}
+  labels:
+    {{ labels(app, c) | trim | indent(4) }}
+spec:
+  type: ClusterIP
+  selector:
+    {{ selector(app, c) | trim | indent(4) }}
+  ports:
+    - name: http
+      port: {{ c.port }}
+      targetPort: http
+{% if c.metrics is defined and c.metrics.port is defined and c.metrics.port != c.port %}
+    - name: metrics
+      port: {{ c.metrics.port }}
+      targetPort: metrics
+{% endif %}
+{% if c.expose is defined %}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ c.name }}
+  namespace: {{ app.name }}
+  labels:
+    {{ labels(app, c) | trim | indent(4) }}
+spec:
+  parentRefs:
+    - name: golden-gateway
+      namespace: envoy-gateway-system
+      sectionName: http
+  hostnames:
+    - {{ c.expose.host }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ c.expose.path }}
+{% if c.expose.stripPrefix and c.expose.path != '/' %}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+{% endif %}
+      backendRefs:
+        - name: {{ c.name }}
+          port: {{ c.port }}
+{% endif %}
+{% if autoscaled %}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ c.name }}
+  namespace: {{ app.name }}
+  labels:
+    {{ labels(app, c) | trim | indent(4) }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ c.name }}
+  minReplicas: {{ c.replicas }}
+  maxReplicas: {{ c.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+{% endif %}
+{% if many %}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ c.name }}
+  namespace: {{ app.name }}
+  labels:
+    {{ labels(app, c) | trim | indent(4) }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{ selector(app, c) | trim | indent(6) }}
+{% endif %}
+{% if c.metrics is defined %}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ c.name }}
+  namespace: {{ app.name }}
+  labels:
+    {{ labels(app, c) | trim | indent(4) }}
+spec:
+  selector:
+    matchLabels:
+      {{ selector(app, c) | trim | indent(6) }}
+  endpoints:
+    - port: {{ 'metrics' if c.metrics.port is defined and c.metrics.port != c.port else 'http' }}
+      path: {{ c.metrics.path }}
+      interval: 30s
+{% endif %}
+{% elif c.type == 'worker' and c.metrics is defined %}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ c.name }}
+  namespace: {{ app.name }}
+  labels:
+    {{ labels(app, c) | trim | indent(4) }}
+spec:
+  selector:
+    matchLabels:
+      {{ selector(app, c) | trim | indent(6) }}
+  podMetricsEndpoints:
+    - port: metrics
+      path: {{ c.metrics.path }}
+      interval: 30s
+{% endif %}
+{% if c.type == 'cronjob' %}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ c.name }}
+  namespace: {{ app.name }}
+  labels:
+    {{ labels(app, c) | trim | indent(4) }}
+spec:
+  schedule: "{{ c.schedule }}"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            {{ labels(app, c) | trim | indent(12) }}
+{% if built %}
+          annotations:
+            golden-k8/image-id: "{{ golden_images[c.image] }}"
+{% endif %}
+        spec:
+          restartPolicy: OnFailure
+          {{ pod(c, env, envfrom) | trim | indent(10) }}
+{% endif %}
+{% else %}
+{# ---- backing services: postgres, redis, nats ---- #}
+{% set b = backing[c.type] %}
+{% set secret = c.name ~ '-credentials' %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ c.name }}
+  namespace: {{ app.name }}
+  labels:
+    {{ labels(app, c) | trim | indent(4) }}
+spec:
+  serviceName: {{ c.name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{ selector(app, c) | trim | indent(6) }}
+  template:
+    metadata:
+      labels:
+        {{ labels(app, c) | trim | indent(8) }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ b.user }}
+        runAsGroup: {{ b.user }}
+        fsGroup: {{ b.user }}
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ c.type }}
+          image: {{ b.image }}
+          ports:
+            - name: {{ c.type }}
+              containerPort: {{ b.port }}
+{% if c.type == 'postgres' %}
+          env:
+            - {name: POSTGRES_USER, valueFrom: {secretKeyRef: {name: {{ secret }}, key: username}}}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: {{ secret }}, key: password}}}
+            - {name: POSTGRES_DB, valueFrom: {secretKeyRef: {name: {{ secret }}, key: database}}}
+          readinessProbe:
+            exec:
+              command: [sh, -c, 'pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: [sh, -c, 'pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
+            periodSeconds: 10
+            failureThreshold: 6
+{% elif c.type == 'redis' %}
+          args: ["valkey-server", "--requirepass", "$(REDIS_PASSWORD)", "--appendonly", "yes", "--dir", "/data"]
+          env:
+            - {name: REDIS_PASSWORD, valueFrom: {secretKeyRef: {name: {{ secret }}, key: password}}}
+          readinessProbe:
+            exec:
+              command: [sh, -c, 'valkey-cli --no-auth-warning -a "$REDIS_PASSWORD" ping | grep -q PONG']
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: [sh, -c, 'valkey-cli --no-auth-warning -a "$REDIS_PASSWORD" ping | grep -q PONG']
+            periodSeconds: 10
+            failureThreshold: 6
+{% else %}
+          args: ["-js", "-sd", "/data", "-m", "8222"]
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8222}
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8222}
+            periodSeconds: 10
+            failureThreshold: 6
+{% endif %}
+          resources:
+            {{ resources(c) | trim | indent(12) }}
+          securityContext:
+            {{ container_security() | trim | indent(12) }}
+          volumeMounts:
+            - {name: data, mountPath: {{ b.mount }}}
+            - {name: tmp, mountPath: /tmp}
+{% if c.type == 'postgres' %}
+            - {name: run, mountPath: /var/run/postgresql}
+{% endif %}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 64Mi}}
+{% if c.type == 'postgres' %}
+        - {name: run, emptyDir: {sizeLimit: 8Mi}}
+{% endif %}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{ labels(app, c) | trim | indent(10) }}
+      spec:
+        accessModes: [ReadWriteOnce]
+{% if storage_class %}
+        storageClassName: {{ storage_class }}
+{% endif %}
+        resources:
+          requests:
+            storage: {{ c.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ c.name }}
+  namespace: {{ app.name }}
+  labels:
+    {{ labels(app, c) | trim | indent(4) }}
+spec:
+  type: ClusterIP
+  selector:
+    {{ selector(app, c) | trim | indent(4) }}
+  ports:
+    - name: {{ c.type }}
+      port: {{ b.port }}
+      targetPort: {{ c.type }}
+{% endif %}
+{# ---- network policies: open exactly the declared paths ---- #}
+{% if uses or internet %}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ c.name }}-egress
+  namespace: {{ app.name }}
+  labels:
+    {{ labels(app, c) | trim | indent(4) }}
+spec:
+  podSelector:
+    matchLabels:
+      {{ selector(app, c) | trim | indent(6) }}
+  policyTypes: [Egress]
+  egress:
+{% for u in uses %}
+{% set t = comps | selectattr('name', 'equalto', u) | first %}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ u }}
+              app.kubernetes.io/instance: {{ app.name }}
+      ports:
+        - {protocol: TCP, port: {{ backing[t.type].port if t.type in ['postgres', 'redis', 'nats'] else t.port }}}
+{% endfor %}
+{% if internet %}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: {{ private_ranges | to_json }}
+{% endif %}
+{% endif %}
+{% if users %}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ c.name }}-ingress
+  namespace: {{ app.name }}
+  labels:
+    {{ labels(app, c) | trim | indent(4) }}
+spec:
+  podSelector:
+    matchLabels:
+      {{ selector(app, c) | trim | indent(6) }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+{% for o in users %}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ o.name }}
+              app.kubernetes.io/instance: {{ app.name }}
+{% endfor %}
+      ports:
+        - {protocol: TCP, port: {{ port }}}
+{% endif %}
+{% if c.expose is defined %}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ c.name }}-from-gateway
+  namespace: {{ app.name }}
+  labels:
+    {{ labels(app, c) | trim | indent(4) }}
+spec:
+  podSelector:
+    matchLabels:
+      {{ selector(app, c) | trim | indent(6) }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: proxy
+      ports:
+        - {protocol: TCP, port: {{ c.port }}}
+{% endif %}
+{% endfor %}
+{% endfor %}

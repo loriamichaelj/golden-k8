@@ -4,6 +4,8 @@
 #                  default-deny network policies and the restricted
 #                  Pod Security standard
 #   gatewayAccess: may attach HTTPRoutes to the shared Gateway
+#   (namespaces for spec.apps are added from the parameter file, one per
+#   application; see ansible/playbooks/tasks/load.yml)
 #   podSecurity:   enforced Pod Security level (optional). Defaults to
 #                  restricted for workload, baseline for platform
 namespaces:
@@ -16,6 +18,6 @@ namespaces:
     tier: platform
     gatewayAccess: true
     podSecurity: privileged
-  - name: apps
+  - name: reference
     tier: workload
     gatewayAccess: true

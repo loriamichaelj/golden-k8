@@ -3,7 +3,7 @@
 #   lint            pre-commit: formatting, linters, schemas, tflint, ansible-lint
 #   config          config contract tests + existing-cluster guardrails
 #   terraform       every Terraform module and stack, mocked providers
-#   app             Go unit tests + every Kustomize overlay through kubeconform
+#   app             Go unit tests, every Kustomize overlay and every architecture example rendered, through kubeconform
 #   secrets         gitleaks over the full history
 #
 # The other workflows run alongside (see README.md in this directory):
@@ -104,6 +104,9 @@ jobs:
 
       - name: Kustomize overlays (kubeconform, strict)
         run: make test-manifests
+
+      - name: Applications (every architecture example rendered, checked, kubeconform)
+        run: make test-apps
 
   secrets:
     name: secret scan

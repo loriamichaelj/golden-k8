@@ -2,8 +2,8 @@
 
 | File | Runs on | What it does |
 |---|---|---|
-| `ci.yml` | pull request, push to main | Fast checks in parallel: lint, config contract, Terraform tests, app + manifests, secret scan |
-| `golden-path-test.yml` | pull request, push to main | Calls `golden-path.yml` as other repositories do: `local-ci` end to end on kind, the cloud examples rendered |
+| `ci.yml` | pull request, push to main | Fast checks in parallel: lint, config contract, Terraform tests, app + manifests + architecture examples, secret scan |
+| `golden-path-test.yml` | pull request, push to main | Calls `golden-path.yml` as other repositories do: `local-ci` and the `microservices` and `event-driven` examples end to end on kind, the cloud examples rendered |
 | `security-scan.yml` | pull request, push to main | Trivy (gates on HIGH/CRITICAL) and Checkov, SARIF to code scanning |
 | `release.yml` | `vX.Y.Z` tag | Publishes the release and moves the `vX` tag |
 | `golden-path.yml` | `workflow_call` | **Reusable, public**: the golden path other repositories call with `@v1` |

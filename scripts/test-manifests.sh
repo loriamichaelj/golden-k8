@@ -11,7 +11,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT" || exit 1
 
 pass=0; fail=0
-for overlay in k8s/app/overlays/*/; do
+for overlay in k8s/reference/overlays/*/; do
   overlay="${overlay%/}"
   if out="$(kubectl kustomize "$overlay" 2>&1 \
       | scripts/kubeconform.sh 2>&1)"; then

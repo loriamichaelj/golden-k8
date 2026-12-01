@@ -84,6 +84,9 @@
         },
         "pipeline": {
           "$ref": "#/$defs/pipeline"
+        },
+        "apps": {
+          "$ref": "#/$defs/apps"
         }
       },
       "allOf": [
@@ -552,7 +555,7 @@
       }
     },
     "app": {
-      "description": "The sample application.",
+      "description": "The bundled reference service: a small, known-good workload that proves the platform works end to end. Your own applications go in spec.apps.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -683,6 +686,397 @@
           ]
         }
       }
+    },
+    "apps": {
+      "description": "Your applications. Each one gets its own namespace on the shared platform (quota, default-deny network policies, restricted Pod Security, Gateway access, Prometheus scraping) and is described as a list of components: services, workers, cron jobs and in-cluster backing services. That covers a monolith, a three-tier app, microservices, event-driven systems, or a mix.",
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "$ref": "#/$defs/application"
+      }
+    },
+    "application": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "components"
+      ],
+      "properties": {
+        "name": {
+          "description": "Application name. It is also the namespace name, so it must be a valid, unused one.",
+          "type": "string",
+          "pattern": "^[a-z]([a-z0-9-]{0,28}[a-z0-9])$"
+        },
+        "components": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/component"
+          }
+        }
+      }
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type"
+      ],
+      "properties": {
+        "name": {
+          "description": "Component name, unique within the application. It is the Service name other components use as a host.",
+          "type": "string",
+          "pattern": "^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$"
+        },
+        "type": {
+          "description": "service: long-running, optionally HTTP-exposed. worker: long-running, no Service (queue and event consumers). cronjob: scheduled. postgres, redis, nats: in-cluster backing services for development and tests (one replica, not for production data).",
+          "enum": [
+            "service",
+            "worker",
+            "cronjob",
+            "postgres",
+            "redis",
+            "nats"
+          ]
+        },
+        "image": {
+          "description": "Container image reference (repository:tag or repository@digest). Omit it when build is set.",
+          "type": "string",
+          "pattern": "^[a-z0-9]+([._/-][a-z0-9]+)*(:[0-9]+)?(/[a-z0-9]+([._-][a-z0-9]+)*)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}|@sha256:[a-f0-9]{64})$"
+        },
+        "build": {
+          "description": "Build the image from source, locally (providers local and existing only). make image builds it and loads it into the cluster; nothing is pushed.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "context"
+          ],
+          "properties": {
+            "context": {
+              "description": "Docker build context, relative to the repository root that holds the parameter file.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._][A-Za-z0-9._/-]*$"
+            },
+            "dockerfile": {
+              "description": "Dockerfile path, relative to the context. Default: Dockerfile.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._][A-Za-z0-9._/-]*$"
+            }
+          }
+        },
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "env": {
+          "description": "Plain environment variables. Put secrets in a Secret and list it in envFromSecrets.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        },
+        "envFromSecrets": {
+          "description": "Names of Secrets in the application's namespace to load as environment variables.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+          }
+        },
+        "uses": {
+          "description": "Components of this application this one connects to. golden-k8 opens exactly those network paths (everything else is denied) and, for postgres, redis and nats, injects the connection settings as environment variables.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$"
+          }
+        },
+        "resources": {
+          "description": "Size preset for CPU and memory requests and limits.",
+          "enum": [
+            "small",
+            "medium",
+            "large"
+          ]
+        },
+        "port": {
+          "description": "service: the container port (default 8080).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "autoscaling": {
+          "description": "service: scale on CPU between replicas and maxReplicas.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "maxReplicas": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            }
+          }
+        },
+        "health": {
+          "description": "service: HTTP probe paths (default /).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "readiness": {
+              "type": "string",
+              "pattern": "^/[A-Za-z0-9._~/-]*$"
+            },
+            "liveness": {
+              "type": "string",
+              "pattern": "^/[A-Za-z0-9._~/-]*$"
+            }
+          }
+        },
+        "metrics": {
+          "description": "Prometheus metrics endpoint. golden-k8 scrapes it (ServiceMonitor for services, PodMonitor for workers).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "pattern": "^/[A-Za-z0-9._~/-]*$"
+            },
+            "port": {
+              "description": "Metrics port. Default: the service port. Required for workers.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
+        },
+        "expose": {
+          "description": "service: publish on the shared Gateway (an HTTPRoute).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "host"
+          ],
+          "properties": {
+            "host": {
+              "$ref": "#/$defs/expose/properties/host"
+            },
+            "path": {
+              "description": "Path prefix to route (default /). Longer prefixes win, so several services can share one host.",
+              "type": "string",
+              "pattern": "^/[A-Za-z0-9._~/-]*$"
+            },
+            "stripPrefix": {
+              "description": "Remove the path prefix before the request reaches the service (/api/users arrives as /users).",
+              "type": "boolean"
+            },
+            "smokePath": {
+              "description": "Path the smoke tests request through the Gateway. Default: the exposed path.",
+              "type": "string",
+              "pattern": "^/[A-Za-z0-9._~/-]*$"
+            }
+          }
+        },
+        "internetEgress": {
+          "description": "Allow outbound traffic to the internet (never to private ranges, so never to other pods or nodes).",
+          "type": "boolean"
+        },
+        "schedule": {
+          "description": "cronjob: standard five-field cron expression.",
+          "type": "string",
+          "pattern": "^\\S+( \\S+){4}$"
+        },
+        "storage": {
+          "description": "postgres, redis, nats: size of the PersistentVolume.",
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(Mi|Gi)$"
+        },
+        "database": {
+          "description": "postgres: database name (default: the component name with underscores).",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$"
+        },
+        "runAsUser": {
+          "description": "User ID to run as, for images whose USER is a name rather than a number (golden-k8 requires a non-root user).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "service",
+                  "worker",
+                  "cronjob"
+                ]
+              }
+            }
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "image"
+                ]
+              },
+              {
+                "required": [
+                  "build"
+                ]
+              }
+            ],
+            "properties": {
+              "storage": false,
+              "database": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "service"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "schedule": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "worker"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "schedule": false,
+              "port": false,
+              "expose": false,
+              "health": false,
+              "autoscaling": false,
+              "metrics": {
+                "required": [
+                  "port"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "cronjob"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "schedule"
+            ],
+            "properties": {
+              "port": false,
+              "expose": false,
+              "health": false,
+              "autoscaling": false,
+              "replicas": false,
+              "metrics": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "postgres",
+                  "redis",
+                  "nats"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "image": false,
+              "build": false,
+              "command": false,
+              "args": false,
+              "env": false,
+              "envFromSecrets": false,
+              "port": false,
+              "replicas": false,
+              "autoscaling": false,
+              "health": false,
+              "metrics": false,
+              "expose": false,
+              "schedule": false,
+              "internetEgress": false,
+              "uses": false,
+              "runAsUser": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "redis",
+                  "nats"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "database": false
+            }
+          }
+        }
+      ]
     }
   }
 }

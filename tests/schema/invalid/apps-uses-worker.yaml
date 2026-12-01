@@ -1,0 +1,12 @@
+# expect: is a worker, which has no Service
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      components:
+        - {name: web, type: service, image: "a/b:1", uses: [jobs]}
+        - {name: jobs, type: worker, image: "a/b:1"}

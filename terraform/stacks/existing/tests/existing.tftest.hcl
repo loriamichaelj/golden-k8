@@ -59,7 +59,7 @@ run "overrides" {
     error_message = "storageClass and providerOverrides.gatewayServiceType should reach the contract"
   }
   assert {
-    condition     = output.app_url == "http://hello.localtest.me:8081"
+    condition     = output.app_url == "http://reference.localtest.me:8081"
     error_message = "app_url should use providerOverrides.hostHttpPort"
   }
 }

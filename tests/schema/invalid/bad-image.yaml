@@ -1,4 +1,4 @@
-# expect: $.spec.app.image: 'golden-hello' does not match
+# expect: $.spec.app.image: 'golden-reference' does not match
 apiVersion: golden.k8/v1alpha1
 kind: Environment
 metadata:
@@ -6,4 +6,4 @@ metadata:
 spec:
   provider: local
   app:
-    image: golden-hello
+    image: golden-reference

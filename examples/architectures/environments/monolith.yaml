@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=../../../schema/golden.schema.json
+# A monolith with its database: one service that does everything, one Postgres.
+# The service is the reference service standing in for your application: swap
+# build.context for your own source, or image for one from your registry.
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: monolith
+  owner: examples
+spec:
+  provider: local
+  app:
+    enabled: false   # the bundled reference service is not needed here
+  apps:
+    - name: monolith
+      components:
+        - name: web
+          type: service
+          build:
+            context: reference          # relative to the repository holding this file
+          env:
+            SERVICE_NAME: monolith
+          health:
+            readiness: /readyz
+            liveness: /healthz
+          metrics:
+            path: /metrics
+          expose:
+            host: monolith.localtest.me
+          uses: [db]                    # DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_URL
+        - name: db
+          type: postgres
+          storage: 1Gi

@@ -64,8 +64,12 @@ test-terraform: ## Terraform tests, mocked, no cloud/Docker (PROVIDER=aws: one p
 	$(RUN) scripts/test-terraform.sh "$$GOLDEN_PROVIDER"
 
 .PHONY: test-app
-test-app: ## Sample app unit tests (go test -race)
-	cd app && $(RUN) go test -race -count=1 ./...
+test-app: ## Reference service unit tests (go test -race)
+	cd reference && $(RUN) go test -race -count=1 ./...
+
+.PHONY: test-apps
+test-apps: ## Render every architecture example and tests/apps fixture, then check the manifests (no cluster)
+	$(RUN) scripts/test-apps.sh
 
 .PHONY: test-guardrails
 test-guardrails: ## provider existing guardrails against fake kubeconfigs (no cluster)
@@ -76,7 +80,7 @@ test-manifests: ## Build every app overlay and validate it with kubeconform
 	$(RUN) scripts/test-manifests.sh
 
 .PHONY: validate
-validate: lint test-config test-terraform test-guardrails test-app test-manifests ## Full static validation
+validate: lint test-config test-terraform test-guardrails test-app test-manifests test-apps ## Full static validation
 
 ##@ Config
 
@@ -108,7 +112,7 @@ grafana: $(env_config) ## Print the Grafana URL and admin login for the running 
 	$(RUN) scripts/observability.sh login
 
 .PHONY: image
-image: $(env_config) ## Build the sample app image (< 20 MB) and load it into kind (never pushed)
+image: $(env_config) ## Build the reference service image (< 20 MB) and load it into kind (never pushed)
 	$(RUN) scripts/image.sh build/config.json $(confirm)
 
 .PHONY: up

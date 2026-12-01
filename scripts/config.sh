@@ -4,7 +4,8 @@
 #   scripts/config.sh <environment.yaml> [output.json]
 #
 # 1. Validate the environment file against schema/golden.schema.json
-# 2. Deep-merge defaults: _common → _cloud (aws/gcp/azure) → <provider> → environment
+# 2. Deep-merge defaults: _common → _cloud (aws/gcp/azure) → <provider> → environment,
+#    then per-type component defaults (schema/defaults/components.yaml) for spec.apps
 # 3. Validate the result against schema/config.schema.json
 # 4. Semantic checks JSON Schema can't express
 # 5. CI only: force the lite observability profile (warns when overriding)
@@ -44,16 +45,72 @@ trap 'rm -f "$tmp"' EXIT
 # shellcheck disable=SC2016  # $doc is a yq variable, not a shell one
 yq eval-all -o json '. as $doc ireduce ({}; . * $doc) | sort_keys(..)' "${layers[@]}" > "$tmp"
 
+# Components (spec.apps[].components[]) are list entries, so the layers above
+# cannot default them: apply the per-type defaults and derived values here.
+# shellcheck disable=SC2016  # $d and $app are yq variables, not shell ones
+COMPONENT_DEFAULTS="$DEFAULTS_DIR/components.yaml" yq -i -o json '
+  (load(strenv(COMPONENT_DEFAULTS))) as $d
+  | .spec.apps[].components[] |= (($d[.type] // {}) * .)
+  | (.spec.apps[].components[] | select(has("expose")) | .expose) |= ({"path": "/", "stripPrefix": false} * .)
+  | (.spec.apps[].components[] | select(has("expose")) | .expose) |= (. * {"smokePath": (.smokePath // .path)})
+  | (.spec.apps[].components[] | select(has("build")) | .build) |= ({"dockerfile": "Dockerfile"} * .)
+  | .spec.apps[] |= (.name as $app | .components[] |= (
+      with(select(has("build") and (has("image") | not));
+        .image = "golden-local/" + $app + "-" + .name + ":dev")))
+' "$tmp"
+
 # 3. Normalized schema (every defaulted field present)
 validate "$SCHEMA_DIR/config.schema.json" "$tmp" "merged config for $env_file does not match schema/config.schema.json (check schema/defaults/)"
 
 # 4. Semantic checks
+# shellcheck disable=SC2016  # $provider, $a, $c, ... are yq variables, not shell ones
 errors="$(yq -r '
-  [
+  .spec.provider as $provider
+  | (.spec.app.enabled and .spec.app.expose.enabled) as $refOn
+  | .spec.app.expose.host as $refHost
+  | .spec.observability.expose.enabled as $grafanaOn
+  | .spec.observability.expose.host as $grafanaHost
+  | [
     (.spec.cluster.nodePools // [] | .[] | select(.min > .max)
       | "spec.cluster.nodePools[" + .name + "]: min (" + (.min|tostring) + ") must be <= max (" + (.max|tostring) + ")"),
     (.spec.cluster.nodePools // [] | group_by(.name) | .[] | select(length > 1)
-      | "spec.cluster.nodePools: duplicate pool name \"" + .[0].name + "\"")
+      | "spec.cluster.nodePools: duplicate pool name \"" + .[0].name + "\""),
+
+    # spec.apps: names and references. (In yq a pipe into an expression that
+    # only uses variables still runs after select() found nothing, so every
+    # message below includes a path relative to the selected node.)
+    (.spec.apps // [] | group_by(.name) | .[] | select(length > 1)
+      | "spec.apps: duplicate application name \"" + .[0].name + "\""),
+    (.spec.apps // [] | .[]
+      | select(.name | test("^(default|monitoring|envoy-gateway-system|reference|local-path-storage|kube-.*)$"))
+      | "spec.apps[" + .name + "]: the name is a namespace the cluster or golden-k8 already uses"),
+    (.spec.apps // [] | .[] | . as $a | .components | group_by(.name) | .[] | select(length > 1)
+      | "spec.apps[" + $a.name + "]: duplicate component name \"" + .[0].name + "\""),
+    (.spec.apps // [] | .[] | . as $a | .components[] | . as $c | (.uses // [])[]
+      | . as $u
+      | ($a.components | map(select(.name == $u)) | .[0]) as $t
+      | (if $u == $c.name then "uses itself"
+         elif $t == null then "is not a component of this application"
+         elif ($t.type == "worker" or $t.type == "cronjob") then "is a " + $t.type + ", which has no Service to connect to"
+         else "" end) as $why
+      | select($why != "")
+      | "spec.apps[" + $a.name + "].components[" + $c.name + "].uses: \"" + . + "\" " + $why),
+
+    # spec.apps: exposure, builds, scaling
+    ([.spec.apps // [] | .[] | .components[] | select(has("expose")) | .expose.host + .expose.path]
+      | group_by(.) | .[] | select(length > 1)
+      | "spec.apps: " + .[0] + " is exposed by more than one component"),
+    (.spec.apps // [] | .[] | . as $a | .components[] | select(has("expose"))
+      | select(($refOn and .expose.host == $refHost) or ($grafanaOn and .expose.host == $grafanaHost))
+      | "spec.apps[" + $a.name + "].components[" + .name + "].expose.host: " + .expose.host + " is already used by the reference service or Grafana"),
+    (.spec.apps // [] | .[] | . as $a | .components[] | select(has("build"))
+      | select($provider == "aws" or $provider == "gcp" or $provider == "azure")
+      | "spec.apps[" + $a.name + "].components[" + .name + "].build: images are built only for local and existing clusters; push the image and set image"),
+    (.spec.apps // [] | .[] | . as $a | .components[] | select(has("build"))
+      | select((.build.context | test("(^|/)\\.\\.(/|$)")) or (.build.dockerfile | test("(^|/)\\.\\.(/|$)")))
+      | "spec.apps[" + $a.name + "].components[" + .name + "].build: paths must stay inside the repository (no ..)"),
+    (.spec.apps // [] | .[] | . as $a | .components[] | select(.type == "service" and .autoscaling.enabled and .autoscaling.maxReplicas < .replicas)
+      | "spec.apps[" + $a.name + "].components[" + .name + "].autoscaling.maxReplicas: must be >= replicas")
   ] | .[]
 ' "$tmp")"
 if [ -n "$errors" ]; then
@@ -73,4 +130,9 @@ fi
 
 mv "$tmp" "$out_file"
 trap - EXIT
+# Where spec.apps[].components[].build.context is relative to: the repository
+# that holds the parameter file (the directory itself outside git).
+env_dir="$(cd "$(dirname "$env_file")" && pwd)"
+git -C "$env_dir" rev-parse --show-toplevel 2>/dev/null > "$(dirname "$out_file")/source-root" \
+  || printf '%s\n' "$env_dir" > "$(dirname "$out_file")/source-root"
 printf 'config: %s → %s (%s)\n' "$env_file" "${out_file#"$ROOT"/}" "$provider" >&2

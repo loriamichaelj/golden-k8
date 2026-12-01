@@ -16,6 +16,23 @@ environments/prod-aws.yaml           provider aws: validated, mock-tested and re
 2. Edit the parameter files. Your editor validates and completes them against the schema named on their first line.
 3. Push. Each environment becomes a job group on the run page, with summaries of the Terraform tests, the rendered resources and, for `dev`, the smoke tests and the observability memory budget.
 
+## Your application in this repository
+
+The same repository can hold the application. Add it to `spec.apps` in the
+parameter file and golden-k8 deploys it next to the platform:
+
+```
+services/web/Dockerfile     built on the runner, loaded into the kind cluster
+services/api/Dockerfile
+environments/dev.yaml       spec.apps: components with build: {context: services/web}, ...
+```
+
+Set `spec.app.enabled: false` to leave out the bundled reference service. The
+cloud environment (`prod-aws.yaml`) cannot build images: give its components an
+`image` from your registry. [`examples/architectures/`](../architectures/) has a
+complete parameter file for a monolith, three tiers, microservices and an
+event-driven system, and the field reference.
+
 ## Versions
 
 - `@v1` follows the latest 1.x release; it never makes breaking changes to the parameter file. Pin an exact release (`@v1.1.0`) to control upgrades.

@@ -1,0 +1,37 @@
+# Cloud provider: images come from a registry (build is local-only), and the
+# pods spread across zones.
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: apps-aws
+spec:
+  provider: aws
+  region: eu-west-1
+  app:
+    enabled: false
+  apps:
+    - name: orders
+      components:
+        - name: api
+          type: service
+          image: ghcr.io/acme/orders-api@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          replicas: 2
+          autoscaling: {enabled: true, maxReplicas: 3}
+          resources: medium
+          expose: {host: orders.example.com, path: /v1, stripPrefix: true}
+          uses: [db, events]
+        - name: consumer
+          type: worker
+          image: ghcr.io/acme/orders-consumer:3.1.0
+          uses: [events, db]
+          internetEgress: true
+        - name: report
+          type: cronjob
+          image: ghcr.io/acme/orders-report:3.1.0
+          schedule: "0 6 * * 1-5"
+          uses: [db]
+        - name: db
+          type: postgres
+          storage: 20Gi
+        - name: events
+          type: nats

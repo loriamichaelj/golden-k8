@@ -21,4 +21,4 @@ spec:
       host: grafana.example.com
   app:
     expose:
-      host: hello.example.com
+      host: reference.example.com

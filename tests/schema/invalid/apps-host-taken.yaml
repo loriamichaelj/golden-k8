@@ -1,0 +1,11 @@
+# expect: is already used by the reference service or Grafana
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      components:
+        - {name: web, type: service, image: "a/b:1", expose: {host: grafana.localtest.me}}

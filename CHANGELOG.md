@@ -4,6 +4,50 @@ Releases follow semantic versioning. `vX` always points at the newest `vX.Y.Z`.
 A breaking change to the parameter file bumps both its `apiVersion` and the
 major version.
 
+## Unreleased
+
+Bring your own app: run a monolith, three tiers, microservices, an event-driven
+system or a mix on the platform. The parameter file is still
+`golden.k8/v1alpha1`; `spec.apps` is optional and new.
+
+**Check before upgrading:**
+
+- **The bundled sample service is now called `reference`** (it was `hello`),
+  because it is the known-good workload that proves the platform, not a greeting.
+  Its parameter-file field is unchanged (`spec.app`), but the defaults moved:
+  image `golden-reference:dev`, host `reference.localtest.me` (`reference.example.com`
+  on the clouds), namespace `reference` (was `apps`), metric prefix `reference_`,
+  Grafana dashboard `golden-k8-reference`, directories `reference/` and
+  `k8s/reference/`, and the root endpoint answers `golden-k8 reference service`.
+  Set `spec.app.image` / `spec.app.expose.host` to keep the old values.
+  On `existing` clusters the old `apps` namespace is not touched any more:
+  `kubectl delete namespace apps` once you no longer need it.
+- `scripts/image.sh` writes `build/images.json` (all images built) next to
+  `build/image.json` (the reference service).
+
+**Added:**
+
+- **`spec.apps`**: applications described as components (`service`, `worker`,
+  `cronjob`, and the in-cluster `postgres`, `redis`, `nats` for development and
+  tests). Each application gets its own namespace with quota, default-deny
+  network policies, the restricted Pod Security level, Gateway routes (by host
+  and path, optional prefix stripping), autoscaling, disruption budgets and
+  Prometheus scraping. `uses` opens exactly the declared network paths and
+  injects connection settings; credentials for Postgres and Redis are generated
+  once in the cluster. `build` builds images locally for kind. Removing a
+  component deletes what was created for it (volumes, credentials and namespaces
+  are kept).
+- `examples/architectures/`: one parameter file per shape (monolith, three tier,
+  microservices, event driven, several apps) and the field reference.
+- `make test-apps`: renders every example and fixture without a cluster and
+  checks the manifests (non-root, no capabilities, ClusterIP only, policies stay
+  inside their application, quota fit). CI also runs the microservices and
+  event-driven examples end to end on kind.
+- The reference service can call another service (`UPSTREAM_URL`, `GET /chain`)
+  to show the path a request took through components.
+- `golden-path.yml` checks out the caller's repository in the deploy job so
+  `build.context` resolves there; smoke tests cover every application.
+
 ## v1.1.0 (2026-12-01)
 
 Safety and hardening fixes, faster CI. The parameter file is still

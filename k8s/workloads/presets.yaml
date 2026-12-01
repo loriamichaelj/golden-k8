@@ -1,0 +1,42 @@
+# Data behind spec.apps[].components[], read by the render role.
+
+# Size presets for spec.apps[].components[].resources: CPU in millicores,
+# memory in MiB (plain numbers, so the render role can add them up).
+resources:
+  small:
+    requests: {cpuM: 50, memMi: 64}
+    limits: {cpuM: 250, memMi: 256}
+  medium:
+    requests: {cpuM: 100, memMi: 128}
+    limits: {cpuM: 500, memMi: 512}
+  large:
+    requests: {cpuM: 250, memMi: 256}
+    limits: {cpuM: 1000, memMi: 1024}
+
+# What one application namespace may use: the ResourceQuota that
+# k8s/platform/templates/namespaces.yaml.j2 applies to every workload
+# namespace, and what the render role checks the components against.
+quota:
+  requests: {cpuM: 2000, memMi: 4096}
+  limits: {cpuM: 4000, memMi: 8192}
+  pods: 20
+
+# In-cluster backing services (component types postgres, redis, nats): one
+# replica on a PersistentVolume, for development and tests. Images are pinned
+# by digest and at least two weeks old; bump them by hand.
+backing:
+  postgres:
+    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    port: 5432
+    user: 70      # the postgres user of the alpine image
+    mount: /var/lib/postgresql
+  redis:
+    image: valkey/valkey:9.0.7-alpine3.24@sha256:2d04268dfa26ab31cfa3fdc538866e76438b2d00e41db41b8cb86d780ac5a416
+    port: 6379
+    user: 999
+    mount: /data
+  nats:
+    image: nats:2.15.3-alpine3.22@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+    port: 4222
+    user: 65532
+    mount: /data
