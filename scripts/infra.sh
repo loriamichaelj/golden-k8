@@ -85,7 +85,12 @@ case "$action" in
     kubeconfig="$(tf output -json contract 2>/dev/null | yq -p json -o yaml '.kubeconfig_path // ""' || true)"
     info "destroying $provider/$name"
     tf destroy -input=false -auto-approve "${vars[@]}"
-    rm -f "$BUILD/contract.json" "$state" "$state.backup"
+    rm -f "$state" "$state.backup"
+    # build/contract.json may already describe another environment.
+    if [ -f "$BUILD/contract.json" ] \
+        && [ "$(yq -r '.provider + "/" + .cluster_name' "$BUILD/contract.json")" = "$provider/golden-$name" ]; then
+      rm -f "$BUILD/contract.json"
+    fi
     if [ -n "$kubeconfig" ]; then rm -f "$kubeconfig"; fi
     ;;
   *)

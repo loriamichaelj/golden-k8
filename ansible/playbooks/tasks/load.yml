@@ -7,3 +7,16 @@
     golden_release_catalog: "{{ (lookup('ansible.builtin.file', golden_platform_dir ~ '/releases.yaml') | from_yaml).releases }}"
     # Written by make image (local only); absent elsewhere.
     golden_image: "{{ (lookup('ansible.builtin.file', golden_build_dir ~ '/image.json', errors='ignore') or '{}') | from_json }}"
+
+# build/ holds one environment at a time: never act on a cluster created for
+# another parameter file (e.g. make render ENV=b after make up ENV=a).
+- name: Check the outputs contract belongs to this environment
+  ansible.builtin.assert:
+    that:
+      - golden_contract.provider == golden_config.spec.provider
+      - golden_contract.cluster_name == 'golden-' ~ golden_config.metadata.name
+    fail_msg: >-
+      {{ golden_contract_path }} is for {{ golden_contract.provider }}/{{ golden_contract.cluster_name }}, but
+      build/config.json is {{ golden_config.spec.provider }}/golden-{{ golden_config.metadata.name }}.
+      Run make infra-up ENV=<environment file> for the environment you mean.
+    quiet: true

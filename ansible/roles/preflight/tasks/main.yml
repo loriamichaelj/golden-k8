@@ -52,3 +52,36 @@
       - preflight_not_ready | length == 0
     fail_msg: "Nodes not Ready: {{ preflight_not_ready | join(', ') }}"
     quiet: true
+
+# golden-k8 owns its namespaces outright: bootstrap applies quotas, network
+# policies and Pod Security levels to them, and make down deletes them. A
+# namespace of the same name that golden-k8 did not create (no
+# golden-k8/managed=true label) is never adopted.
+- name: Look up the namespaces golden-k8 manages
+  kubernetes.core.k8s_info:
+    kind: Namespace
+    name: "{{ item.name }}"
+  loop: "{{ golden_namespaces }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: preflight_namespaces
+
+- name: Refuse to adopt namespaces golden-k8 did not create
+  vars:
+    preflight_foreign: >-
+      {%- set names = [] -%}
+      {%- for ns in preflight_namespaces.results | map(attribute='resources') | flatten -%}
+      {%-   if (ns.metadata.labels | default({}, true)).get('golden-k8/managed') != 'true' -%}
+      {%-     set _ = names.append(ns.metadata.name) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ names }}
+  ansible.builtin.assert:
+    that:
+      - preflight_foreign | length == 0
+    fail_msg: >-
+      Namespace(s) {{ preflight_foreign | join(', ') }} already exist on {{ golden_contract.kube_context }}
+      and were not created by golden-k8 (no golden-k8/managed=true label). golden-k8 would take them over
+      (quotas, network policies, Pod Security) and make down would delete them with everything inside.
+      Nothing was changed. Remove or rename them, or use another cluster.
+    quiet: true

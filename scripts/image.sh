@@ -29,6 +29,9 @@ info() { printf 'image: %s\n' "$*" >&2; }
 [ -f "$BUILD/contract.json" ] || fail "no build/contract.json (run: make infra-up ENV=...)"
 
 provider="$(yq -r '.spec.provider' "$config")"
+cluster="golden-$(yq -r '.metadata.name' "$config")"
+[ "$(yq -r '.provider' "$BUILD/contract.json")/$(yq -r '.cluster_name' "$BUILD/contract.json")" = "$provider/$cluster" ] \
+  || fail "build/contract.json is not for $provider/$cluster (run: make infra-up ENV=...)"
 context="$(yq -r '.kube_context' "$BUILD/contract.json")"
 case "$provider" in
   local) kind_cluster="$(yq -r '.cluster_name' "$BUILD/contract.json")" target="kind \`$kind_cluster\`" ;;

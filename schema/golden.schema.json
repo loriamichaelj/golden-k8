@@ -398,7 +398,7 @@
           "maximum": 30
         },
         "expose": {
-          "description": "Expose Grafana over HTTP (an HTTPRoute on the shared Gateway).",
+          "description": "Expose Grafana over HTTP (an HTTPRoute on the shared Gateway). Default: on for local and existing, off for aws, gcp and azure (the Gateway is a public, plain-HTTP load balancer there).",
           "$ref": "#/$defs/expose"
         }
       }
