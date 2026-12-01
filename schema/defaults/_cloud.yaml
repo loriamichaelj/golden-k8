@@ -13,7 +13,11 @@ spec:
         min: 2
         max: 3
   observability:
+    # The shared Gateway serves plain HTTP on a public load balancer, so
+    # Grafana's login stays off it unless an environment opts in (behind TLS
+    # or an internal load balancer). Reach it with kubectl port-forward.
     expose:
+      enabled: false
       host: grafana.example.com
   app:
     expose:

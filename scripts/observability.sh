@@ -18,6 +18,9 @@ info() { printf 'observability: %s\n' "$*" >&2; }
 
 [ -f "$BUILD/contract.json" ] || fail "no build/contract.json (run: make infra-up ENV=...)"
 [ -f "$BUILD/config.json" ] || fail "no build/config.json (run: make config ENV=...)"
+env_id="$(yq -r '.spec.provider' "$BUILD/config.json")/golden-$(yq -r '.metadata.name' "$BUILD/config.json")"
+[ "$(yq -r '.provider' "$BUILD/contract.json")/$(yq -r '.cluster_name' "$BUILD/contract.json")" = "$env_id" ] \
+  || fail "build/contract.json is not for $env_id (run: make infra-up ENV=...)"
 
 kc() {
   kubectl --kubeconfig "$(yq -r '.kubeconfig_path' "$BUILD/contract.json")" \

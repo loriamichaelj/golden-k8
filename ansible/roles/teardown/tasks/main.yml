@@ -59,6 +59,14 @@
       - golden-k8/managed=true
   register: teardown_namespaces
 
+# Only namespaces golden-k8 declares (k8s/platform/namespaces.yaml) and
+# labelled as its own: a label copied onto another namespace never gets it deleted.
+- name: Select the namespaces to delete
+  ansible.builtin.set_fact:
+    teardown_removed: >-
+      {{ teardown_namespaces.resources | map(attribute='metadata.name')
+         | select('in', golden_namespaces | map(attribute='name') | list) | list }}
+
 - name: Delete golden-k8 managed namespaces
   kubernetes.core.k8s:
     kind: Namespace
@@ -66,7 +74,7 @@
     state: absent
     wait: true
     wait_timeout: 300
-  loop: "{{ teardown_namespaces.resources | map(attribute='metadata.name') | list }}"
+  loop: "{{ teardown_removed }}"
 
 - name: List CRDs left behind by the Helm charts
   kubernetes.core.k8s_info:
@@ -83,7 +91,7 @@
   ansible.builtin.debug:
     msg:
       - "removed: Gateway, GatewayClass, releases {{ golden_releases | map(attribute='name') | join(', ') }}"
-      - "removed namespaces: {{ teardown_namespaces.resources | map(attribute='metadata.name') | join(', ') or 'none' }}"
+      - "removed namespaces: {{ teardown_removed | join(', ') or 'none' }}"
       - >-
         kept: the cluster, every unmanaged namespace, and {{ teardown_left | length }} CRDs from the charts
         (Helm never deletes CRDs; delete them yourself if nothing else uses them)

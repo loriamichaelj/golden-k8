@@ -11,6 +11,12 @@ RUN := $(if $(shell command -v mise 2>/dev/null),mise exec --,)
 # Parameter file for the environment being worked on.
 ENV ?= environments/local.yaml
 
+# Targets that act on the environment already in build/ (bootstrap, smoke,
+# image, grafana, check-observability) re-read the parameter file only when
+# ENV is given on the command line; the playbooks and scripts then refuse a
+# build/contract.json that belongs to another environment.
+env_config := $(if $(filter command line,$(origin ENV)),config)
+
 # provider existing: CONFIRM_EXISTING=yes lets golden-k8 change a cluster it
 # did not create (bootstrap, smoke, down). Guardrails refuse it otherwise.
 CONFIRM_EXISTING ?=
@@ -85,19 +91,19 @@ infra-down: config ## Destroy the cluster for ENV (existing: only forgets the st
 	$(RUN) scripts/infra.sh down build/config.json
 
 .PHONY: bootstrap
-bootstrap: ## Install the platform and the app with Ansible (needs make infra-up and make image)
+bootstrap: $(env_config) ## Install the platform and the app with Ansible (needs make infra-up and make image)
 	$(RUN) scripts/playbook.sh bootstrap $(confirm)
 
 .PHONY: check-observability
-check-observability: ## Grafana via the Gateway, Prometheus targets up, memory budget (needs make bootstrap)
+check-observability: $(env_config) ## Grafana via the Gateway, Prometheus targets up, memory budget (needs make bootstrap)
 	$(RUN) scripts/observability.sh check
 
 .PHONY: grafana
-grafana: ## Print the Grafana URL and admin login for the running environment
+grafana: $(env_config) ## Print the Grafana URL and admin login for the running environment
 	$(RUN) scripts/observability.sh login
 
 .PHONY: image
-image: ## Build the sample app image (< 20 MB) and load it into kind (never pushed)
+image: $(env_config) ## Build the sample app image (< 20 MB) and load it into kind (never pushed)
 	$(RUN) scripts/image.sh build/config.json $(confirm)
 
 .PHONY: up
@@ -105,7 +111,7 @@ up: infra-up ## Full environment: config → infra → image → bootstrap (plat
 	$(MAKE) image bootstrap
 
 .PHONY: smoke
-smoke: ## Smoke tests: app via the Gateway, scraped by Prometheus, dashboard, HPA metrics
+smoke: $(env_config) ## Smoke tests: app via the Gateway, scraped by Prometheus, dashboard, HPA metrics
 	$(RUN) scripts/playbook.sh smoke $(confirm)
 
 .PHONY: down
