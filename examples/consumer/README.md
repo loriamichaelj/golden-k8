@@ -18,7 +18,7 @@ environments/prod-aws.yaml           provider aws: validated, mock-tested and re
 
 ## Versions
 
-- `@v1` follows the latest 1.x release; it never makes breaking changes to the parameter file. Pin an exact release (`@v1.0.0`) to control upgrades.
+- `@v1` follows the latest 1.x release; it never makes breaking changes to the parameter file. Pin an exact release (`@v1.1.0`) to control upgrades.
 - The workflow checks out golden-k8 at the same release, so the workflow and the Terraform, Ansible and manifests it runs always match.
 
 ## What runs where
