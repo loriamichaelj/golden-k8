@@ -57,6 +57,9 @@ runs:
     # failed provider download from GitHub releases used to fail the job;
     # scripts/terraform-retry.sh retries the downloads that remain). Lock
     # files hold every platform's checksums, so cached copies are verified.
+    # Restore only: cache entries can't be overwritten, so the one job that
+    # downloads every provider saves it (ci.yml, terraform (all stacks)).
+    # Saving here would let whichever job finished first store an empty cache.
     - name: Use a shared Terraform plugin cache
       if: inputs.tools == ''
       shell: bash
@@ -64,9 +67,9 @@ runs:
         mkdir -p "$HOME/.cache/terraform-plugins"
         echo "TF_PLUGIN_CACHE_DIR=$HOME/.cache/terraform-plugins" >> "$GITHUB_ENV"
 
-    - name: Cache Terraform providers
+    - name: Restore Terraform providers
       if: inputs.tools == ''
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: ~/.cache/terraform-plugins
         key: >-

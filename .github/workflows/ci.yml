@@ -80,6 +80,17 @@ jobs:
       - name: Terraform tests (every module and stack, mocked providers)
         run: make test-terraform
 
+      # This job initializes every module and stack, so its plugin cache holds
+      # every provider; setup-tools restores it in all jobs. A key that already
+      # exists (lock files unchanged) can't be saved again: best effort.
+      - name: Save the Terraform provider cache
+        if: success()
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/terraform-plugins
+          key: terraform-plugins-${{ runner.os }}-${{ hashFiles('terraform/**/.terraform.lock.hcl') }}
+
       - name: Job summary
         if: always()
         run: cat build/summary/terraform.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
