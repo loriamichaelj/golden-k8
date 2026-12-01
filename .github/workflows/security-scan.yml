@@ -2,7 +2,7 @@
 # only) over the Terraform modules and app manifests, with SARIF uploaded to
 # code scanning. Split from ci.yml so the Security tab permission
 # (security-events: write) is granted only here.
-name: security
+name: security-scan
 
 on:
   pull_request:

@@ -16,8 +16,9 @@
 #         config-file: environments/team-a.yaml
 #
 # The parameter file comes from the caller's checkout. golden-k8 itself
-# (Terraform, Ansible, manifests) is checked out a second time at golden-ref,
-# unless the caller is golden-k8 or a copy of it (template repositories).
+# (Terraform, Ansible, manifests) is checked out into .golden-k8: at
+# golden-ref, or at the caller's own commit when the caller is golden-k8 or a
+# copy of it (template repositories).
 name: golden-path
 
 on:
@@ -44,8 +45,8 @@ on:
         default: v1.0.0
       checkout:
         description: >-
-          auto: skip the golden-k8 checkout when the caller is golden-k8.
-          remote: always check it out (golden-k8's own CI uses this to test the path other repositories take).
+          auto: use the caller's own commit when the caller is golden-k8 or a copy of it.
+          remote: always use golden-repository@golden-ref (golden-k8's own CI uses this to test the path other repositories take).
         type: string
         default: auto
       # OIDC identities for the dormant cloud-apply job (see that job). Unused
@@ -81,13 +82,20 @@ on:
 permissions:
   contents: read
 
+# Every job runs inside the golden-k8 checkout (.golden-k8). The caller's own
+# checkout is needed only by the config job, for the parameter file.
+defaults:
+  run:
+    working-directory: .golden-k8
+
 jobs:
   config:
     name: config
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
-      root: ${{ steps.golden.outputs.root }}
+      repository: ${{ steps.golden.outputs.repository }}
+      ref: ${{ steps.golden.outputs.ref }}
       provider: ${{ steps.config.outputs.provider }}
       name: ${{ steps.config.outputs.name }}
       path: ${{ steps.config.outputs.path }}
@@ -98,8 +106,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # Which golden-k8 to run: the caller itself when it is golden-k8 or a
+      # copy of it (checkout auto), otherwise golden-repository@golden-ref.
       - name: Locate golden-k8
         id: golden
+        working-directory: .
         env:
           CHECKOUT: ${{ inputs.checkout }}
           GOLDEN_REPOSITORY: ${{ inputs.golden-repository }}
@@ -110,31 +121,24 @@ jobs:
             *) echo "::error::input checkout must be auto or remote (got '$CHECKOUT')"; exit 1 ;;
           esac
           if [ "$CHECKOUT" = auto ] && [ -f scripts/config.sh ] && [ -f ansible/playbooks/bootstrap.yml ]; then
-            echo "root=." >> "$GITHUB_OUTPUT"
+            repository="$GITHUB_REPOSITORY" ref="$GITHUB_SHA"
             echo "golden-k8: the caller repository itself"
           else
-            echo "root=.golden-k8" >> "$GITHUB_OUTPUT"
-            echo "golden-k8: $GOLDEN_REPOSITORY@$GOLDEN_REF"
+            repository="$GOLDEN_REPOSITORY" ref="$GOLDEN_REF"
+            echo "golden-k8: $repository@$ref"
           fi
+          { echo "repository=$repository"; echo "ref=$ref"; } >> "$GITHUB_OUTPUT"
 
       - name: Checkout golden-k8
-        if: steps.golden.outputs.root != '.'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          repository: ${{ inputs.golden-repository }}
-          ref: ${{ inputs.golden-ref }}
+          repository: ${{ steps.golden.outputs.repository }}
+          ref: ${{ steps.golden.outputs.ref }}
           path: .golden-k8
           persist-credentials: false
 
       # Only what make config needs: the job sits in front of everything else.
       - name: Setup tools
-        if: steps.golden.outputs.root == '.'
-        uses: ./.github/actions/setup-tools
-        with:
-          tools: yq python uv pipx:check-jsonschema
-
-      - name: Setup tools (golden-k8 checkout)
-        if: steps.golden.outputs.root != '.'
         uses: ./.golden-k8/.github/actions/setup-tools
         with:
           root: .golden-k8
@@ -142,7 +146,6 @@ jobs:
 
       - name: Validate and normalize the parameter file
         id: config
-        working-directory: ${{ steps.golden.outputs.root }}
         env:
           CONFIG_FILE: ${{ inputs.config-file }}
           APPLY: ${{ inputs.apply }}
@@ -183,40 +186,29 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: golden-config-${{ steps.config.outputs.name }}
-          path: ${{ steps.golden.outputs.root }}/build/config.json
+          path: .golden-k8/build/config.json
           retention-days: 7
           overwrite: true
 
+  # The jobs below share their first steps (YAML anchors): golden-k8 at the
+  # commit the config job chose, its pinned tools, and the normalized config.
   terraform:
     name: terraform
     needs: config
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: ${{ needs.config.outputs.root }}
     steps:
-      - name: Checkout
-        if: needs.config.outputs.root == '.'
+      - &checkout-golden-k8
+        name: Checkout golden-k8
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          persist-credentials: false
-
-      - name: Checkout golden-k8
-        if: needs.config.outputs.root != '.'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          repository: ${{ inputs.golden-repository }}
-          ref: ${{ inputs.golden-ref }}
+          repository: ${{ needs.config.outputs.repository }}
+          ref: ${{ needs.config.outputs.ref }}
           path: .golden-k8
           persist-credentials: false
 
-      - name: Setup tools
-        if: needs.config.outputs.root == '.'
-        uses: ./.github/actions/setup-tools
-
-      - name: Setup tools (golden-k8 checkout)
-        if: needs.config.outputs.root != '.'
+      - &setup-tools
+        name: Setup tools
         uses: ./.golden-k8/.github/actions/setup-tools
         with:
           root: .golden-k8
@@ -249,40 +241,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     environment: ci
-    defaults:
-      run:
-        working-directory: ${{ needs.config.outputs.root }}
     steps:
-      - name: Checkout
-        if: needs.config.outputs.root == '.'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Checkout golden-k8
-        if: needs.config.outputs.root != '.'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          repository: ${{ inputs.golden-repository }}
-          ref: ${{ inputs.golden-ref }}
-          path: .golden-k8
-          persist-credentials: false
-
-      - name: Setup tools
-        if: needs.config.outputs.root == '.'
-        uses: ./.github/actions/setup-tools
-
-      - name: Setup tools (golden-k8 checkout)
-        if: needs.config.outputs.root != '.'
-        uses: ./.golden-k8/.github/actions/setup-tools
-        with:
-          root: .golden-k8
-
-      - name: Download the normalized config
+      - *checkout-golden-k8
+      - *setup-tools
+      - &download-config
+        name: Download the normalized config
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: golden-config-${{ needs.config.outputs.name }}
-          path: ${{ needs.config.outputs.root }}/build
+          path: .golden-k8/build
 
       # The image builds while kind starts (~20s of ~45s); the load step below
       # reuses Docker's build cache.
@@ -344,40 +311,10 @@ jobs:
     if: needs.config.outputs.path == 'render'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: ${{ needs.config.outputs.root }}
     steps:
-      - name: Checkout
-        if: needs.config.outputs.root == '.'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Checkout golden-k8
-        if: needs.config.outputs.root != '.'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          repository: ${{ inputs.golden-repository }}
-          ref: ${{ inputs.golden-ref }}
-          path: .golden-k8
-          persist-credentials: false
-
-      - name: Setup tools
-        if: needs.config.outputs.root == '.'
-        uses: ./.github/actions/setup-tools
-
-      - name: Setup tools (golden-k8 checkout)
-        if: needs.config.outputs.root != '.'
-        uses: ./.golden-k8/.github/actions/setup-tools
-        with:
-          root: .golden-k8
-
-      - name: Download the normalized config
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: golden-config-${{ needs.config.outputs.name }}
-          path: ${{ needs.config.outputs.root }}/build
+      - *checkout-golden-k8
+      - *setup-tools
+      - *download-config
 
       - name: Render and schema-check (no cluster, no credentials)
         run: mise exec -- scripts/render.sh build/config.json
@@ -404,45 +341,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: dev
-    defaults:
-      run:
-        working-directory: ${{ needs.config.outputs.root }}
     steps:
       - name: Cloud applies are disabled
         run: |
           echo "::error::golden-k8 never provisions cloud resources: this job is documentation only."
           exit 1
 
-      - name: Checkout
-        if: needs.config.outputs.root == '.'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Checkout golden-k8
-        if: needs.config.outputs.root != '.'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          repository: ${{ inputs.golden-repository }}
-          ref: ${{ inputs.golden-ref }}
-          path: .golden-k8
-          persist-credentials: false
-
-      - name: Setup tools
-        if: needs.config.outputs.root == '.'
-        uses: ./.github/actions/setup-tools
-
-      - name: Setup tools (golden-k8 checkout)
-        if: needs.config.outputs.root != '.'
-        uses: ./.golden-k8/.github/actions/setup-tools
-        with:
-          root: .golden-k8
-
-      - name: Download the normalized config
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: golden-config-${{ needs.config.outputs.name }}
-          path: ${{ needs.config.outputs.root }}/build
+      - *checkout-golden-k8
+      - *setup-tools
+      - *download-config
 
       # Federated sign-in with the runner's OIDC token: no stored cloud secrets.
       - name: Sign in to the cloud (OIDC)
