@@ -64,6 +64,9 @@ resource "azurerm_kubernetes_cluster" "this" {
     node_labels                 = local.system_pool.labels
     node_public_ip_enabled      = !var.private_nodes
     temporary_name_for_rotation = "tmprotation"
+    # With user pools, the system pool runs only critical add-ons
+    # (CriticalAddonsOnly taint) and workloads land on the user pools.
+    only_critical_addons_enabled = length(local.user_pools) > 0
 
     upgrade_settings {
       max_surge = "10%"
@@ -117,6 +120,11 @@ resource "azurerm_kubernetes_cluster" "this" {
   tags = var.tags
 
   depends_on = [azurerm_role_assignment.cluster_network]
+
+  lifecycle {
+    # The cluster autoscaler owns the system pool's node count after creation.
+    ignore_changes = [default_node_pool[0].node_count]
+  }
 }
 
 resource "azurerm_kubernetes_cluster_node_pool" "user" {

@@ -235,6 +235,155 @@
               }
             }
           }
+        },
+        {
+          "$comment": "local: only the providerOverrides its adapter reads.",
+          "if": {
+            "properties": {
+              "provider": {
+                "const": "local"
+              }
+            },
+            "required": [
+              "provider"
+            ]
+          },
+          "then": {
+            "properties": {
+              "cluster": {
+                "properties": {
+                  "providerOverrides": {
+                    "propertyNames": {
+                      "enum": [
+                        "hostHttpPort"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "$comment": "existing: only the providerOverrides its adapter reads.",
+          "if": {
+            "properties": {
+              "provider": {
+                "const": "existing"
+              }
+            },
+            "required": [
+              "provider"
+            ]
+          },
+          "then": {
+            "properties": {
+              "cluster": {
+                "properties": {
+                  "providerOverrides": {
+                    "propertyNames": {
+                      "enum": [
+                        "gatewayServiceType",
+                        "gatewayNodePort",
+                        "hostHttpPort"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "$comment": "aws: only the providerOverrides its adapter reads.",
+          "if": {
+            "properties": {
+              "provider": {
+                "const": "aws"
+              }
+            },
+            "required": [
+              "provider"
+            ]
+          },
+          "then": {
+            "properties": {
+              "cluster": {
+                "properties": {
+                  "providerOverrides": {
+                    "propertyNames": {
+                      "enum": [
+                        "lbAnnotations",
+                        "endpointPublicAccessCidrs"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "$comment": "gcp: only the providerOverrides its adapter reads.",
+          "if": {
+            "properties": {
+              "provider": {
+                "const": "gcp"
+              }
+            },
+            "required": [
+              "provider"
+            ]
+          },
+          "then": {
+            "properties": {
+              "cluster": {
+                "properties": {
+                  "providerOverrides": {
+                    "propertyNames": {
+                      "enum": [
+                        "project",
+                        "lbAnnotations",
+                        "masterAuthorizedCidrs",
+                        "deletionProtection"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "$comment": "azure: only the providerOverrides its adapter reads.",
+          "if": {
+            "properties": {
+              "provider": {
+                "const": "azure"
+              }
+            },
+            "required": [
+              "provider"
+            ]
+          },
+          "then": {
+            "properties": {
+              "cluster": {
+                "properties": {
+                  "providerOverrides": {
+                    "propertyNames": {
+                      "enum": [
+                        "subscriptionId",
+                        "lbAnnotations",
+                        "authorizedIpRanges",
+                        "skuTier"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     }
@@ -313,8 +462,7 @@
           "$ref": "#/$defs/existingCluster"
         },
         "providerOverrides": {
-          "description": "Escape hatch for provider-specific cluster settings. Passed through to the adapter as-is.",
-          "type": "object"
+          "$ref": "#/$defs/providerOverrides"
         }
       }
     },
@@ -448,6 +596,91 @@
         "apply": {
           "description": "Allow the pipeline to create/modify infrastructure. Only possible for local and existing.",
           "type": "boolean"
+        }
+      }
+    },
+    "providerOverrides": {
+      "description": "Provider-specific cluster settings. Each provider accepts only the keys it reads (see schema/defaults/<provider>.yaml).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hostHttpPort": {
+          "description": "local, existing: host port the shared Gateway is reachable on (default 80).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "gatewayServiceType": {
+          "description": "existing: Service type of the Envoy proxy (default LoadBalancer).",
+          "enum": [
+            "NodePort",
+            "LoadBalancer"
+          ]
+        },
+        "gatewayNodePort": {
+          "description": "existing: NodePort when gatewayServiceType is NodePort (default 30080).",
+          "type": "integer",
+          "minimum": 30000,
+          "maximum": 32767
+        },
+        "lbAnnotations": {
+          "description": "aws, gcp, azure: annotations for the gateway's load balancer Service, merged over terraform/stacks/<provider>/platform.yaml.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "endpointPublicAccessCidrs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/([0-9]|[12][0-9]|3[0-2])$"
+          },
+          "description": "aws: ranges for a public EKS API endpoint (empty: private endpoint only)."
+        },
+        "project": {
+          "description": "gcp: project (default: the provider's environment).",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
+        },
+        "masterAuthorizedCidrs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/([0-9]|[12][0-9]|3[0-2])$"
+          },
+          "description": "gcp: ranges allowed to reach the API endpoint (empty: the VPC only)."
+        },
+        "deletionProtection": {
+          "description": "gcp: block terraform destroy of the cluster (default true).",
+          "type": "boolean"
+        },
+        "subscriptionId": {
+          "description": "azure: subscription (default: ARM_SUBSCRIPTION_ID or the Azure CLI's).",
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "authorizedIpRanges": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/([0-9]|[12][0-9]|3[0-2])$"
+          },
+          "description": "azure: ranges for a public API server (empty: private cluster)."
+        },
+        "skuTier": {
+          "description": "azure: AKS control plane tier (default Free).",
+          "enum": [
+            "Free",
+            "Standard",
+            "Premium"
+          ]
         }
       }
     }

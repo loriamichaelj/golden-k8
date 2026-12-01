@@ -53,6 +53,35 @@
     fail_msg: "Nodes not Ready: {{ preflight_not_ready | join(', ') }}"
     quiet: true
 
+# Prometheus keeps its data on a PersistentVolume: without the named (or a
+# default) StorageClass its claim would stay Pending until the install times out.
+- name: List StorageClasses
+  kubernetes.core.k8s_info:
+    api_version: storage.k8s.io/v1
+    kind: StorageClass
+  register: preflight_storage_classes
+
+- name: Check the StorageClass for Prometheus exists
+  vars:
+    preflight_wanted: "{{ golden_contract.storage_class | default('', true) }}"
+    preflight_classes: "{{ preflight_storage_classes.resources | map(attribute='metadata.name') | list }}"
+    preflight_defaults: >-
+      {%- set names = [] -%}
+      {%- for sc in preflight_storage_classes.resources -%}
+      {%-   if (sc.metadata.annotations | default({}, true)).get('storageclass.kubernetes.io/is-default-class') == 'true' -%}
+      {%-     set _ = names.append(sc.metadata.name) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ names }}
+  ansible.builtin.assert:
+    that:
+      - preflight_wanted in preflight_classes if preflight_wanted else preflight_defaults | length > 0
+    fail_msg: >-
+      {{ ("StorageClass " ~ preflight_wanted ~ " does not exist") if preflight_wanted
+         else "The cluster has no default StorageClass" }} (have: {{ preflight_classes | join(', ') or 'none' }}).
+      Prometheus stores its data on a PersistentVolume: set spec.cluster.existing.storageClass or mark a class default.
+    quiet: true
+
 # golden-k8 owns its namespaces outright: bootstrap applies quotas, network
 # policies and Pod Security levels to them, and make down deletes them. A
 # namespace of the same name that golden-k8 did not create (no

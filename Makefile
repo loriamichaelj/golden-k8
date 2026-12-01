@@ -8,7 +8,9 @@ MAKEFLAGS += --no-print-directory
 # Use the tool versions pinned in mise.toml whenever mise is installed.
 RUN := $(if $(shell command -v mise 2>/dev/null),mise exec --,)
 
-# Parameter file for the environment being worked on.
+# Parameter file for the environment being worked on. Recipes read ENV,
+# VERSION and PROVIDER from exported variables, never from the command text,
+# so paths with spaces or shell characters stay one argument.
 ENV ?= environments/local.yaml
 
 # Targets that act on the environment already in build/ (bootstrap, smoke,
@@ -47,17 +49,19 @@ security: ## Trivy (gates on HIGH/CRITICAL) + Checkov (report) on Terraform modu
 	$(RUN) scripts/security-scan.sh
 
 .PHONY: release-prepare
+release-prepare: export GOLDEN_VERSION = $(VERSION)
 release-prepare: ## Prepare release VERSION=X.Y.Z: golden-ref default + CHANGELOG section (then PR, merge, tag)
-	@test -n "$(VERSION)" || { echo "usage: make release-prepare VERSION=X.Y.Z"; exit 1; }
-	$(RUN) scripts/release.sh prepare $(VERSION)
+	@test -n "$$GOLDEN_VERSION" || { echo "usage: make release-prepare VERSION=X.Y.Z"; exit 1; }
+	$(RUN) scripts/release.sh prepare "$$GOLDEN_VERSION"
 
 .PHONY: test-config
 test-config: ## Config contract tests (schema fixtures + example environments)
 	$(RUN) scripts/test-config.sh
 
 .PHONY: test-terraform
+test-terraform: export GOLDEN_PROVIDER = $(PROVIDER)
 test-terraform: ## Terraform tests, mocked, no cloud/Docker (PROVIDER=aws: one provider + shared modules)
-	$(RUN) scripts/test-terraform.sh $(PROVIDER)
+	$(RUN) scripts/test-terraform.sh "$$GOLDEN_PROVIDER"
 
 .PHONY: test-app
 test-app: ## Sample app unit tests (go test -race)
@@ -77,8 +81,9 @@ validate: lint test-config test-terraform test-guardrails test-app test-manifest
 ##@ Config
 
 .PHONY: config
+config: export GOLDEN_ENV = $(ENV)
 config: ## Merge defaults + ENV and validate into build/config.json
-	$(RUN) scripts/config.sh $(ENV) build/config.json
+	$(RUN) scripts/config.sh "$$GOLDEN_ENV" build/config.json
 
 ##@ Environment lifecycle
 

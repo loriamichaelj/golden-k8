@@ -1,5 +1,8 @@
 # Rendered by golden-k8 (role: render). Do not edit build/ output.
 # Shared entry point: one Gateway, apps attach HTTPRoutes.
+{#- Clouds: every request enters here, so no single proxy pod. Local
+    clusters (kind, existing) keep one to save memory. #}
+{% set ha = golden_provider in ['aws', 'gcp', 'azure'] %}
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyProxy
@@ -10,8 +13,23 @@ spec:
   provider:
     type: Kubernetes
     kubernetes:
+{% if ha %}
+      envoyPDB:
+        minAvailable: 1
+{% endif %}
       envoyDeployment:
-        replicas: 1
+        replicas: {{ 2 if ha else 1 }}
+{% if ha %}
+        pod:
+          topologySpreadConstraints:
+            - maxSkew: 1
+              topologyKey: topology.kubernetes.io/zone
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/component: proxy
+                  gateway.envoyproxy.io/owning-gateway-name: golden-gateway
+{% endif %}
         container:
           resources:
             requests:
@@ -24,7 +42,7 @@ spec:
 {% if golden_contract.lb_annotations %}
         annotations:
 {% for key, value in golden_contract.lb_annotations | dictsort %}
-          {{ key }}: "{{ value }}"
+          {{ key }}: {{ value | string | to_json }}
 {% endfor %}
 {% endif %}
 {% if golden_contract.gateway_service_type == 'NodePort' %}

@@ -81,6 +81,10 @@ summary="$BUILD/summary/render.md"
 } > "$summary"
 
 failed=0 total=0
+# Schemas for the environment's Kubernetes version (provider existing has
+# none: kubeconform.sh falls back to the cloud default).
+k8s_version="$(yq -r '.spec.cluster.version // ""' "$BUILD/config.json")"
+if [ -n "$k8s_version" ]; then export KUBERNETES_VERSION="$k8s_version.0"; fi
 cd "$BUILD/rendered"
 for file in platform/*.yaml app.yaml releases/*.yaml; do
   [ -f "$file" ] || continue

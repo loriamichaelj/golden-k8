@@ -6,6 +6,7 @@
     name: grafana-admin
     namespace: monitoring
   register: observability_admin_secret
+  no_log: true
 
 # Generated once in the cluster and kept across runs: never written to the
 # repo, the rendered values or the logs. Read it with: make grafana

@@ -1,0 +1,11 @@
+# expect: 'endpointPublicAcessCidrs' is not one of ['lbAnnotations', 'endpointPublicAccessCidrs']
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: typo
+spec:
+  provider: aws
+  region: us-east-1
+  cluster:
+    providerOverrides:
+      endpointPublicAcessCidrs: [203.0.113.0/24]
