@@ -57,7 +57,7 @@ fi
 
 tf() { terraform -chdir="$stack" "$@"; }
 mkdir -p "$BUILD/state"
-tf init -input=false -reconfigure -backend-config="path=$state" >/dev/null
+"$ROOT/scripts/terraform-retry.sh" -chdir="$stack" init -input=false -reconfigure -backend-config="path=$state"
 
 vars=(-var "config_path=$config" -var "build_dir=$BUILD")
 

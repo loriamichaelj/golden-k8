@@ -53,7 +53,7 @@ for dir in "${dirs[@]}"; do
   [ -d "$dir/tests" ] || continue
   echo
   echo "== ${dir%/}"
-  terraform -chdir="$dir" init -backend=false -input=false >/dev/null
+  "$ROOT/scripts/terraform-retry.sh" -chdir="$dir" init -backend=false -input=false
   log="$(mktemp)"
   terraform -chdir="$dir" test | tee "$log" || status=1
   # Last line: "Success! N passed, M failed." / "Failure! N passed, M failed."

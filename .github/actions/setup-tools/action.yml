@@ -1,5 +1,5 @@
 name: setup-tools
-description: Install the tool versions pinned in mise.toml and restore the pre-commit and kubeconform schema caches.
+description: Install the tool versions pinned in mise.toml and restore the pre-commit, kubeconform schema and Terraform provider caches.
 
 inputs:
   tools:
@@ -51,3 +51,24 @@ runs:
           kubeconform-${{ hashFiles(format('{0}/scripts/kubeconform.sh', inputs.root),
           format('{0}/schema/defaults/_cloud.yaml', inputs.root), format('{0}/k8s/**', inputs.root)) }}
         restore-keys: kubeconform-
+
+    # Terraform providers, shared by every init in the job and kept across
+    # runs, so a run downloads only providers whose lock files changed (a
+    # failed provider download from GitHub releases used to fail the job;
+    # scripts/terraform-retry.sh retries the downloads that remain). Lock
+    # files hold every platform's checksums, so cached copies are verified.
+    - name: Use a shared Terraform plugin cache
+      if: inputs.tools == ''
+      shell: bash
+      run: |
+        mkdir -p "$HOME/.cache/terraform-plugins"
+        echo "TF_PLUGIN_CACHE_DIR=$HOME/.cache/terraform-plugins" >> "$GITHUB_ENV"
+
+    - name: Cache Terraform providers
+      if: inputs.tools == ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      with:
+        path: ~/.cache/terraform-plugins
+        key: >-
+          terraform-plugins-${{ runner.os }}-${{ hashFiles(format('{0}/terraform/**/.terraform.lock.hcl', inputs.root)) }}
+        restore-keys: terraform-plugins-${{ runner.os }}-

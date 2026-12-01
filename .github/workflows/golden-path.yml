@@ -221,7 +221,7 @@ jobs:
             echo "::notice::no Terraform stack for provider $PROVIDER yet: nothing to validate"
             exit 0
           fi
-          mise exec -- terraform -chdir="$stack" init -backend=false -input=false >/dev/null
+          mise exec -- scripts/terraform-retry.sh -chdir="$stack" init -backend=false -input=false
           mise exec -- terraform -chdir="$stack" validate
 
       - name: Terraform tests (this provider and the shared modules, mocked)
@@ -460,7 +460,7 @@ jobs:
           PROVIDER: ${{ needs.config.outputs.provider }}
         run: |
           stack="terraform/stacks/$PROVIDER"
-          mise exec -- terraform -chdir="$stack" init -input=false
+          mise exec -- scripts/terraform-retry.sh -chdir="$stack" init -input=false
           mise exec -- terraform -chdir="$stack" plan -input=false -out=tfplan \
             -var "config_path=$PWD/build/config.json" -var "build_dir=$PWD/build"
 

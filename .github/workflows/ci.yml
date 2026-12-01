@@ -178,7 +178,7 @@ jobs:
       - name: Fetch registry modules (scanned with the modules that wrap them)
         run: |
           for dir in terraform/modules/*/*/; do
-            mise exec -- terraform -chdir="$dir" get >/dev/null
+            mise exec -- scripts/terraform-retry.sh -chdir="$dir" get
           done
 
       - name: Trivy + Checkov
