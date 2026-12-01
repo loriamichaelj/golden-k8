@@ -1,0 +1,42 @@
+# The golden path, exactly as other repositories call it (golden-path.yml):
+# local-ci end to end on kind; the cloud examples rendered and schema-checked
+# with no credentials. "aws" takes the remote path (golden-k8 checked out a
+# second time at this commit) to keep that tested; the others use the copy
+# already checked out.
+#
+# Its own workflow, so the kind run starts at once instead of waiting for the
+# checks in ci.yml: it is the longest job, and those checks fail the commit
+# just the same.
+name: golden path
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  golden-path:
+    name: golden path (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: local-ci, env: local-ci, apply: true}
+          - {name: "aws, remote checkout", env: aws-example, checkout: remote}
+          - {name: gcp, env: gcp-example}
+          - {name: azure, env: azure-example}
+    uses: ./.github/workflows/golden-path.yml
+    with:
+      config-file: environments/${{ matrix.env }}.yaml
+      apply: ${{ matrix.apply || false }}
+      checkout: ${{ matrix.checkout || 'auto' }}
+      golden-repository: ${{ github.repository }}
+      golden-ref: ${{ github.sha }}

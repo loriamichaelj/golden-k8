@@ -1,13 +1,14 @@
-# golden-k8's own CI.
+# golden-k8's own CI: the fast checks, all in parallel.
 #
 #   lint            pre-commit: formatting, linters, schemas, tflint, ansible-lint
 #   config          config contract tests + existing-cluster guardrails
 #   terraform       every Terraform module and stack, mocked providers
 #   app             Go unit tests + every Kustomize overlay through kubeconform
 #   secrets         gitleaks over the full history
-#   security        Trivy (gates on HIGH/CRITICAL) + Checkov, SARIF to code scanning
-#   golden-path     the reusable workflow, as other repositories call it:
-#                   local-ci end to end on kind; aws, gcp, azure rendered only
+#
+# The other workflows run alongside:
+#   golden-path-ci.yml   the golden path as other repositories call it (kind, renders)
+#   security.yml         Trivy + Checkov, SARIF to code scanning
 #
 # Nothing here has cloud credentials or creates cloud resources.
 name: ci
@@ -22,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -43,6 +44,8 @@ jobs:
         env:
           # tflint --init downloads its rulesets from GitHub releases.
           GITHUB_TOKEN: ${{ github.token }}
+          # Run by their own jobs below (config contract, app + manifests).
+          SKIP: config-contract,app-manifests
         run: make lint
 
   config:
@@ -114,43 +117,6 @@ jobs:
       - name: Kustomize overlays (kubeconform, strict)
         run: make test-manifests
 
-  # The golden path, exactly as other repositories call it: the local
-  # environment runs end to end on kind; the cloud examples are rendered and
-  # schema-checked with no credentials. Each entry's terraform job tests only
-  # its provider (the terraform job above covers everything once). One cloud
-  # entry takes the remote path (golden-k8 checked out a second time at this
-  # commit) to keep that tested.
-  golden-path:
-    name: golden path (${{ matrix.name }})
-    needs: [config, app]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: local-ci
-            config-file: environments/local-ci.yaml
-            apply: true
-            checkout: auto
-          - name: aws, remote checkout
-            config-file: environments/aws-example.yaml
-            apply: false
-            checkout: remote
-          - name: gcp
-            config-file: environments/gcp-example.yaml
-            apply: false
-            checkout: auto
-          - name: azure
-            config-file: environments/azure-example.yaml
-            apply: false
-            checkout: auto
-    uses: ./.github/workflows/golden-path.yml
-    with:
-      config-file: ${{ matrix.config-file }}
-      apply: ${{ matrix.apply }}
-      checkout: ${{ matrix.checkout }}
-      golden-repository: ${{ github.repository }}
-      golden-ref: ${{ github.sha }}
-
   secrets:
     name: secret scan
     runs-on: ubuntu-24.04
@@ -169,60 +135,3 @@ jobs:
 
       - name: Scan git history
         run: make secrets
-
-  security:
-    name: security scan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      security-events: write   # upload SARIF to code scanning
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup tools
-        uses: ./.github/actions/setup-tools
-
-      - name: Fetch registry modules (scanned with the modules that wrap them)
-        run: |
-          for dir in terraform/modules/*/*/; do
-            mise exec -- scripts/terraform-retry.sh -chdir="$dir" get
-          done
-
-      - name: Trivy + Checkov
-        run: make security
-
-      - name: Upload Trivy results (Terraform)
-        if: always() && hashFiles('build/security/trivy-modules.sarif') != ''
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066  # v4.39.3
-        with:
-          sarif_file: build/security/trivy-modules.sarif
-          category: trivy-terraform
-
-      - name: Upload Trivy results (app)
-        if: always() && hashFiles('build/security/trivy-app.sarif') != ''
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066  # v4.39.3
-        with:
-          sarif_file: build/security/trivy-app.sarif
-          category: trivy-app
-
-      - name: Upload Checkov results (Terraform)
-        if: always() && hashFiles('build/security/checkov-modules.sarif') != ''
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066  # v4.39.3
-        with:
-          sarif_file: build/security/checkov-modules.sarif
-          category: checkov-terraform
-
-      - name: Upload Checkov results (app)
-        if: always() && hashFiles('build/security/checkov-app.sarif') != ''
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066  # v4.39.3
-        with:
-          sarif_file: build/security/checkov-app.sarif
-          category: checkov-app
-
-      - name: Job summary
-        if: always()
-        run: cat build/summary/security.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
