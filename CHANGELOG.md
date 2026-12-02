@@ -4,7 +4,7 @@ Releases follow semantic versioning. `vX` always points at the newest `vX.Y.Z`.
 A breaking change to the parameter file bumps both its `apiVersion` and the
 major version.
 
-## Unreleased
+## v1.2.0 (2026-12-02)
 
 Bring your own app: run a monolith, three tiers, microservices, an event-driven
 system or a mix on the platform. The parameter file is still
@@ -47,6 +47,16 @@ system or a mix on the platform. The parameter file is still
   to show the path a request took through components.
 - `golden-path.yml` checks out the caller's repository in the deploy job so
   `build.context` resolves there; smoke tests cover every application.
+
+**Fixed:**
+
+- Ansible collection installs from Galaxy are retried on transient errors
+  without the response cache. One failed Galaxy request used to fail the run
+  with "Missing expected 'results' in ansible-galaxy cache".
+
+**Dependencies:**
+
+- Google provider 8.12.0 in the gcp stack.
 
 ## v1.1.0 (2026-12-01)
 
