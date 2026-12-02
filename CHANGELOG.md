@@ -4,6 +4,18 @@ Releases follow semantic versioning. `vX` always points at the newest `vX.Y.Z`.
 A breaking change to the parameter file bumps both its `apiVersion` and the
 major version.
 
+## Unreleased
+
+### Fixed
+
+- **`spec.apps`: a component that needs its database (or anything it `uses`)
+  to become ready no longer stalls the bootstrap.** The application manifests
+  are now applied in full and then every Deployment and StatefulSet is waited
+  for. Before, the apply waited for each resource in file order, so a service
+  that checks its database in its readiness probe waited for its own egress
+  policy and for the database, both applied after it, until the five-minute
+  timeout.
+
 ## v1.2.0 (2026-12-02)
 
 Bring your own app: run a monolith, three tiers, microservices, an event-driven

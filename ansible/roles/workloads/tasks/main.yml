@@ -64,6 +64,9 @@
     label: "{{ item.item.app }}/{{ item.item.name }}"
   no_log: true
 
+# Everything first, then wait: a workload needs its network policies and the
+# backing services it uses before it can become ready, and those come later
+# in the file, so waiting resource by resource during the apply never ends.
 - name: Apply the application manifests
   kubernetes.core.k8s:
     src: "{{ golden_build_dir }}/rendered/apps.yaml"
@@ -71,8 +74,17 @@
     server_side_apply:
       field_manager: golden-k8
       force_conflicts: true
+
+- name: Wait until every workload has rolled out
+  kubernetes.core.k8s_info:
+    kind: "{{ item.kind }}"
+    name: "{{ item.metadata.name }}"
+    namespace: "{{ item.metadata.namespace }}"
     wait: true
     wait_timeout: 300
+  loop: "{{ workloads_manifests | selectattr('kind', 'in', ['Deployment', 'StatefulSet']) | list }}"
+  loop_control:
+    label: "{{ item.metadata.namespace }}/{{ item.kind }}/{{ item.metadata.name }}"
 
 # Apply never prunes: delete what an earlier run created and the parameter
 # file no longer describes (a removed component, a dropped route). Secrets and
