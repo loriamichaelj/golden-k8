@@ -42,7 +42,36 @@ export HELM_CONFIG_HOME="$ROOT/build/helm/config" HELM_CACHE_HOME="$ROOT/build/h
 # Ansible runtime: locked Python env from ansible/pyproject.toml + uv.lock.
 uvx_ansible() { uv run --project "$ROOT/ansible" --locked --quiet "$@"; }
 
-uvx_ansible ansible-galaxy collection install -r requirements.yml -p collections >/dev/null
+# Collections from Galaxy (requirements.yml). An installed version is reused
+# without contacting Galaxy, so only a fresh checkout (every CI job) downloads.
+# Galaxy now and then fails a request; ansible-galaxy has already stored an
+# empty response cache entry for it by then and stops with "Missing expected
+# 'results' in ansible-galaxy cache". Retry those failures without the cache.
+install_collections() {
+  local attempts=4 attempt delay log extra=()
+  log="$(mktemp)"
+  for attempt in $(seq 1 "$attempts"); do
+    if uvx_ansible ansible-galaxy collection install -r requirements.yml -p collections \
+        ${extra[@]+"${extra[@]}"} >"$log" 2>&1; then
+      rm -f "$log"
+      return 0
+    fi
+    if [ "$attempt" -lt "$attempts" ] && grep -Eqi \
+        "Missing expected 'results'|Unknown error when attempting to call Galaxy|Error when finding available api versions|Failed to parse Galaxy response|Failed to download collection|HTTP Error 5[0-9][0-9]|timed out|Connection (reset|refused)|urlopen error|Temporary failure in name resolution|unexpected EOF" \
+        "$log"; then
+      delay=$((attempt * 10))
+      printf 'playbook: ansible-galaxy failed to reach Galaxy (attempt %s/%s), retrying in %ss without its response cache\n' \
+        "$attempt" "$attempts" "$delay" >&2
+      sleep "$delay"
+      extra=(--clear-response-cache)
+      continue
+    fi
+    cat "$log" >&2
+    rm -f "$log"
+    return 1
+  done
+}
+install_collections
 
 run() {
   uvx_ansible ansible-playbook "playbooks/$playbook.yml" \
