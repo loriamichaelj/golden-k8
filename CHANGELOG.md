@@ -4,9 +4,9 @@ Releases follow semantic versioning. `vX` always points at the newest `vX.Y.Z`.
 A breaking change to the parameter file bumps both its `apiVersion` and the
 major version.
 
-## Unreleased
+## v1.2.1 (2026-12-02)
 
-### Fixed
+**Fixed:**
 
 - **`spec.apps`: a component that needs its database (or anything it `uses`)
   to become ready no longer stalls the bootstrap.** The application manifests
