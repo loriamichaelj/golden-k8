@@ -79,6 +79,10 @@
     teardown_removed: >-
       {{ teardown_namespaces.resources | map(attribute='metadata.name')
          | select('in', golden_namespaces | map(attribute='name') | list) | list }}
+    # Applications removed from spec.apps earlier: kept with their data.
+    teardown_undescribed: >-
+      {{ teardown_namespaces.resources | map(attribute='metadata.name')
+         | reject('in', golden_namespaces | map(attribute='name') | list) | list }}
 
 - name: Delete golden-k8 managed namespaces
   kubernetes.core.k8s:
@@ -105,6 +109,9 @@
     msg:
       - "removed: Gateway, GatewayClass, releases {{ teardown_releases | map(attribute='name') | join(', ') }}"
       - "removed namespaces: {{ teardown_removed | join(', ') or 'none' }}"
+      - >-
+        kept namespaces of applications no longer in spec.apps, with their data:
+        {{ teardown_undescribed | join(', ') or 'none' }} (kubectl delete namespace <name> when you are sure)
       - >-
         kept: the cluster, every unmanaged namespace, and {{ teardown_left | length }} CRDs from the charts
         (Helm never deletes CRDs; delete them yourself if nothing else uses them)

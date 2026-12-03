@@ -913,7 +913,7 @@
         "schedule": {
           "description": "cronjob: standard five-field cron expression.",
           "type": "string",
-          "pattern": "^\\S+( \\S+){4}$"
+          "pattern": "^[^\\s\"\\\\]+( [^\\s\"\\\\]+){4}$"
         },
         "storage": {
           "description": "postgres, redis, nats: size of the PersistentVolume.",

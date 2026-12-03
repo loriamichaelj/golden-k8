@@ -46,6 +46,12 @@ for f in examples/architectures/environments/*.yaml tests/apps/valid/*.yaml; do
   done
   # Nothing is published except through the Gateway.
   check "$f: only ClusterIP Services" 'select(.kind == "Service" and .spec.type != "ClusterIP") | .metadata.name'
+  # Metrics scraped on a service's own port are never published by its route.
+  check "$f: routes hide metrics on the service port" '. as $d ireduce ([]; . + [$d]) | . as $docs
+    | .[] | select(.kind == "ServiceMonitor" and .spec.endpoints[0].port == "http") | . as $sm
+    | $docs[] | select(.kind == "HTTPRoute" and .metadata.name == $sm.metadata.name and .metadata.namespace == $sm.metadata.namespace)
+    | select([.spec.rules[] | select(.filters[]?.type == "ExtensionRef")] | length == 0)
+    | "route " + .metadata.namespace + "/" + .metadata.name + " publishes " + $sm.spec.endpoints[0].path'
   # Every application namespace exists with the tenant controls.
   for app in $(yq -r '.spec.apps[].name' build/config.json); do
     # Network policies only ever name pods of their own application.

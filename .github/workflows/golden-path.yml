@@ -98,6 +98,7 @@ jobs:
       ref: ${{ steps.golden.outputs.ref }}
       provider: ${{ steps.config.outputs.provider }}
       name: ${{ steps.config.outputs.name }}
+      artifact: ${{ steps.config.outputs.artifact }}
       path: ${{ steps.config.outputs.path }}
       smoke: ${{ steps.config.outputs.smoke }}
     steps:
@@ -169,9 +170,14 @@ jobs:
           smoke=false
           if [ "$(get .spec.app.enabled)" = true ] && [ "$(get .spec.app.expose.enabled)" = true ]; then smoke=true; fi
           if [ "$(get '.spec.apps | length')" -gt 0 ]; then smoke=true; fi
+          # Artifacts are shared by every job of the run, including other calls
+          # of this workflow: name the config after its file, not only after
+          # metadata.name, which two environments of one caller may share.
+          artifact="golden-config-$name-$(printf '%s' "$CONFIG_FILE" | sha256sum | cut -c1-12)"
           {
             echo "provider=$provider"
             echo "name=$name"
+            echo "artifact=$artifact"
             echo "path=$path"
             echo "smoke=$smoke"
           } >> "$GITHUB_OUTPUT"
@@ -186,7 +192,7 @@ jobs:
       - name: Upload the normalized config
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: golden-config-${{ steps.config.outputs.name }}
+          name: ${{ steps.config.outputs.artifact }}
           path: .golden-k8/build/config.json
           retention-days: 7
           overwrite: true
@@ -258,7 +264,7 @@ jobs:
         name: Download the normalized config
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          name: golden-config-${{ needs.config.outputs.name }}
+          name: ${{ needs.config.outputs.artifact }}
           path: .golden-k8/build
 
       # The image builds while kind starts (~20s of ~45s); the load step below

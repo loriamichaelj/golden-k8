@@ -59,7 +59,7 @@ name other components use as a host) and a `type`.
 | `resources` | all | `small` (default), `medium`, `large` |
 | `port`, `replicas`, `health`, `autoscaling` | service (`replicas` also worker) | container port (8080), replica count, probe paths (`/`), CPU autoscaling |
 | `expose` | service | `host`, `path` (`/`), `stripPrefix`, `smokePath`: an HTTPRoute on the shared Gateway |
-| `metrics` | service, worker | `path` (and `port`, required for workers): scraped by Prometheus |
+| `metrics` | service, worker | `path` (and `port`, required for workers): scraped by Prometheus inside the cluster; on an exposed service's own port the Gateway answers 404 for it |
 | `uses` | service, worker, cronjob | components this one connects to |
 | `internetEgress` | service, worker, cronjob | allow outbound internet (never private ranges) |
 | `schedule` | cronjob | five-field cron expression |
@@ -115,5 +115,7 @@ line of each file.
   application's namespace yourself, or with your secrets tooling, and list them in
   `envFromSecrets`.
 - Removing a component from the file deletes what golden-k8 created for it, but
-  keeps its volumes and credentials; removing an application keeps its namespace
-  and everything in it (`kubectl delete namespace <name>` when you are sure).
+  keeps its volumes and credentials. Removing an application takes it off the
+  Gateway (its routes are deleted and its namespace may no longer attach any) and
+  keeps its namespace with everything else in it, workloads and data included
+  (`kubectl delete namespace <name>` when you are sure).

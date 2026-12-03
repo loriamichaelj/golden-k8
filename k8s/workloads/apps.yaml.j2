@@ -226,6 +226,39 @@ spec:
       targetPort: metrics
 {% endif %}
 {% if c.expose is defined %}
+{# A metrics endpoint on the service port would be public through the route:
+   Prometheus scrapes it inside the cluster, so the Gateway answers 404 on its
+   public path (the exposed prefix in front of it when stripPrefix is on). #}
+{% set strip = c.expose.stripPrefix and c.expose.path != '/' %}
+{% set prefix = c.expose.path | regex_replace('/+$', '') %}
+{% set hidden = '' %}
+{% if c.metrics is defined and c.metrics.port | default(c.port) == c.port and c.metrics.path != '/' %}
+{%   if strip %}
+{%     set hidden = prefix ~ c.metrics.path %}
+{%   elif c.expose.path == '/' or c.metrics.path == c.expose.path or c.metrics.path.startswith(prefix ~ '/') %}
+{%     set hidden = c.metrics.path %}
+{%   endif %}
+{% endif %}
+{% if hidden == c.expose.path %}
+{%   set hidden = '' %}
+{% endif %}
+{% if hidden %}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: HTTPRouteFilter
+metadata:
+  name: {{ c.name }}-hide-metrics
+  namespace: {{ app.name }}
+  labels:
+    {{ labels(app, c) | trim | indent(4) }}
+spec:
+  directResponse:
+    contentType: text/plain
+    statusCode: 404
+    body:
+      type: Inline
+      inline: "not found\n"
+{% endif %}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -242,6 +275,19 @@ spec:
   hostnames:
     - {{ c.expose.host }}
   rules:
+{% if hidden %}
+    # Longer prefix: wins over the rule below.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ hidden }}
+      filters:
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: {{ c.name }}-hide-metrics
+{% endif %}
     - matches:
         - path:
             type: PathPrefix

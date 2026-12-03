@@ -20,6 +20,11 @@ env_file="${1:?usage: config.sh <environment.yaml> [output.json]}"
 out_file="${2:-$ROOT/build/config.json}"
 
 fail() { printf 'config: %s\n' "$*" >&2; exit 1; }
+warn() {
+  printf 'config: warning: %s\n' "$*" >&2
+  # GitHub Actions annotation (workflow commands are read from stdout)
+  if [ "${GITHUB_ACTIONS:-}" = "true" ]; then printf '::warning file=%s::%s\n' "$env_file" "$*"; fi
+}
 
 [ -f "$env_file" ] || fail "no such file: $env_file"
 
@@ -118,13 +123,20 @@ if [ -n "$errors" ]; then
   fail "$env_file failed semantic checks"
 fi
 
+# Allowed, but worth saying: the shared Gateway only serves plain HTTP, and on
+# the clouds its load balancer is public unless lbAnnotations make it internal.
+case "$provider" in
+  aws|gcp|azure)
+    if [ "$(yq -r '.spec.observability.expose.enabled' "$tmp")" = true ]; then
+      warn "spec.observability.expose: Grafana is published on the shared Gateway, which serves plain HTTP: its admin login would cross the network unencrypted. Make the load balancer internal (spec.cluster.providerOverrides.lbAnnotations) or put TLS in front of it."
+    fi
+    ;;
+esac
+
 # 5. CI always runs the lite observability profile: runners have ~7 GB of RAM.
 profile="$(yq -r '.spec.observability.profile' "$tmp")"
 if [ "${CI:-}" = "true" ] && [ "$profile" != "lite" ]; then
-  msg="spec.observability.profile '$profile' is ignored in CI: using lite"
-  printf 'config: warning: %s\n' "$msg" >&2
-  # GitHub Actions annotation (workflow commands are read from stdout)
-  if [ "${GITHUB_ACTIONS:-}" = "true" ]; then printf '::warning file=%s::%s\n' "$env_file" "$msg"; fi
+  warn "spec.observability.profile '$profile' is ignored in CI: using lite"
   yq -i -o json '.spec.observability.profile = "lite"' "$tmp"
 fi
 
