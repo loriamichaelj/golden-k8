@@ -64,6 +64,9 @@
     label: "{{ item.item.app }}/{{ item.item.name }}"
   no_log: true
 
+- name: Generate the secrets of spec.apps[].secrets
+  ansible.builtin.import_tasks: secrets.yml
+
 # Everything first, then wait: a workload needs its network policies and the
 # backing services it uses before it can become ready, and those come later
 # in the file, so waiting resource by resource during the apply never ends.

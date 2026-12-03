@@ -52,6 +52,18 @@ for f in examples/architectures/environments/*.yaml tests/apps/valid/*.yaml; do
     | $docs[] | select(.kind == "HTTPRoute" and .metadata.name == $sm.metadata.name and .metadata.namespace == $sm.metadata.namespace)
     | select([.spec.rules[] | select(.filters[]?.type == "ExtensionRef")] | length == 0)
     | "route " + .metadata.namespace + "/" + .metadata.name + " publishes " + $sm.spec.endpoints[0].path'
+  # Backing services run digest-pinned images (k8s/workloads/images/<type>/Dockerfile).
+  check "$f: backing images pinned by digest" 'select(.kind == "StatefulSet") | .spec.template.spec.containers[].image
+    | select(test("@sha256:[a-f0-9]{64}$") | not)'
+  # Workers with health are probed on health.port.
+  while IFS=/ read -r app worker port; do
+    [ -n "$worker" ] || continue
+    check "$f: worker $app/$worker is probed on $port" \
+      "select(.kind == \"Deployment\" and .metadata.namespace == \"$app\" and .metadata.name == \"$worker\")
+       | .spec.template.spec.containers[0]
+       | select(.readinessProbe.httpGet.port != $port or .livenessProbe.httpGet.port != $port or .startupProbe.httpGet.port != $port)
+       | \"probes: \" + (.readinessProbe | tostring)"
+  done < <(yq -r '.spec.apps[] | .name as $a | .components[] | select(.type == "worker" and has("health")) | $a + "/" + .name + "/" + (.health.port | tostring)' build/config.json)
   # Every application namespace exists with the tenant controls.
   for app in $(yq -r '.spec.apps[].name' build/config.json); do
     # Network policies only ever name pods of their own application.
@@ -63,6 +75,10 @@ for f in examples/architectures/environments/*.yaml tests/apps/valid/*.yaml; do
     check "$f: namespace $app exists and is restricted" \
       "[.] | map(select(.kind == \"Namespace\" and .metadata.name == \"$app\" and .metadata.labels.\"pod-security.kubernetes.io/enforce\" == \"restricted\"))
        | select(length != 1) | \"namespace $app: \" + (length | tostring) + \" restricted match(es)\"" platform/namespaces.yaml
+    quota="$(yq -r ".spec.apps[] | select(.name == \"$app\") | .quota" build/config.json)"
+    check "$f: namespace $app gets the $quota quota" \
+      "select(.kind == \"ResourceQuota\" and .metadata.namespace == \"$app\" and .metadata.labels.\"golden-k8/quota\" != \"$quota\")
+       | .metadata.labels.\"golden-k8/quota\"" platform/namespaces.yaml
     check "$f: namespace $app has quota and default-deny" \
       "[.] | map(select(.metadata.namespace == \"$app\" and (.metadata.name == \"golden-quota\" or .metadata.name == \"default-deny-all\")) | .metadata.name)
        | select(length != 2) | \"$app has only: \" + join(\",\")" platform/namespaces.yaml

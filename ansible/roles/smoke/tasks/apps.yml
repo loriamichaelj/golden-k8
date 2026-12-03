@@ -37,11 +37,16 @@
       {%-   endfor -%}
       {%- endfor -%}
       {{ out }}
+    # Secrets golden-k8 generates: backing service credentials and spec.apps[].secrets.
     smoke_credentials: >-
       {%- set out = [] -%}
       {%- for app in golden_config.spec.apps -%}
       {%-   for c in app.components if c.type in ['postgres', 'redis'] -%}
-      {%-     set _ = out.append({'app': app.name, 'name': c.name, 'type': c.type}) -%}
+      {%-     set _ = out.append({'app': app.name, 'name': c.name ~ '-credentials',
+                                  'keys': ['password', 'url'] + (['username', 'database'] if c.type == 'postgres' else [])}) -%}
+      {%-   endfor -%}
+      {%-   for sec in app.secrets -%}
+      {%-     set _ = out.append({'app': app.name, 'name': sec.name, 'keys': sec.generate}) -%}
       {%-   endfor -%}
       {%- endfor -%}
       {{ out }}
@@ -145,10 +150,10 @@
   retries: 24
   delay: 5
 
-- name: Look up the credentials of the backing services
+- name: Check the generated Secrets have every key
   kubernetes.core.k8s_info:
     kind: Secret
-    name: "{{ item.name }}-credentials"
+    name: "{{ item.name }}"
     namespace: "{{ item.app }}"
   loop: "{{ smoke_credentials }}"
   loop_control:
@@ -157,8 +162,7 @@
   no_log: true
   failed_when: >-
     smoke_secrets.resources | length == 0
-    or (['password', 'url'] + (['username', 'database'] if item.type == 'postgres' else []))
-       | difference(smoke_secrets.resources[0].data.keys() | list) | length > 0
+    or item['keys'] | difference(smoke_secrets.resources[0].data.keys() | list) | length > 0
 
 - name: Record the application results
   ansible.builtin.set_fact:

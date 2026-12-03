@@ -708,12 +708,57 @@
           "type": "string",
           "pattern": "^[a-z]([a-z0-9-]{0,28}[a-z0-9])$"
         },
+        "quota": {
+          "description": "Size of the application namespace's ResourceQuota (k8s/workloads/presets.yaml): small, standard (default) or large. large is the platform maximum.",
+          "enum": [
+            "small",
+            "standard",
+            "large"
+          ]
+        },
         "components": {
           "type": "array",
           "minItems": 1,
           "maxItems": 20,
           "items": {
             "$ref": "#/$defs/component"
+          }
+        },
+        "secrets": {
+          "description": "Secrets generated once in the application's namespace, with random values that are never written to the repository, the rendered manifests or the logs. Load one into a component with envFromSecrets. Keys added later are generated; existing values never change.",
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "generate"
+            ],
+            "properties": {
+              "name": {
+                "description": "Secret name (it must not end in -credentials: those belong to postgres and redis components).",
+                "type": "string",
+                "pattern": "^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+              },
+              "generate": {
+                "description": "Keys to fill with a random value (letters and digits), typically environment variable names.",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                }
+              },
+              "length": {
+                "description": "Length of each generated value (default 32).",
+                "type": "integer",
+                "minimum": 16,
+                "maximum": 128
+              }
+            }
           }
         }
       }
@@ -845,7 +890,7 @@
           }
         },
         "health": {
-          "description": "service: HTTP probe paths (default /).",
+          "description": "service: HTTP probe paths on the service port (default /). worker: HTTP probes on health.port, which is required (workers have no service port).",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -856,6 +901,12 @@
             "liveness": {
               "type": "string",
               "pattern": "^/[A-Za-z0-9._~/-]*$"
+            },
+            "port": {
+              "description": "worker only: the port the probes request.",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
             }
           }
         },
@@ -974,7 +1025,12 @@
           },
           "then": {
             "properties": {
-              "schedule": false
+              "schedule": false,
+              "health": {
+                "properties": {
+                  "port": false
+                }
+              }
             }
           }
         },
@@ -991,9 +1047,13 @@
               "schedule": false,
               "port": false,
               "expose": false,
-              "health": false,
               "autoscaling": false,
               "metrics": {
+                "required": [
+                  "port"
+                ]
+              },
+              "health": {
                 "required": [
                   "port"
                 ]

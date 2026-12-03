@@ -1,0 +1,14 @@
+# expect: its quota (standard) allows
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: apps-standard-quota
+spec:
+  provider: local
+  app:
+    enabled: false
+  apps:
+    - name: wide
+      components:
+        - {name: a, type: service, image: "ghcr.io/acme/a:1", replicas: 10}
+        - {name: b, type: service, image: "ghcr.io/acme/b:1", replicas: 10}

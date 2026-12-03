@@ -4,6 +4,33 @@ Releases follow semantic versioning. `vX` always points at the newest `vX.Y.Z`.
 A breaking change to the parameter file bumps both its `apiVersion` and the
 major version.
 
+## Unreleased
+
+**Added:**
+
+- **`spec.apps[].quota`**: `small`, `standard` (default, as before) or `large`
+  (twice standard; the platform maximum) sizes the application namespace's
+  ResourceQuota. `make render` checks the components against it.
+- **`spec.apps[].secrets`**: Secrets generated once in the application's
+  namespace (`{name, generate: [KEY, ...], length}`), with random values that
+  never reach the repository, the rendered manifests or the logs. Keys added
+  later are generated; existing values never change. Load them with
+  `envFromSecrets`. The smoke tests check every key exists.
+- **Worker health probes**: `health: {port, readiness, liveness}` on a
+  `worker` adds startup, readiness and liveness probes on that port.
+- **Reusable workflow `test-command` input**: your own tests, run with bash in
+  your checkout after the smoke tests and before the kind cluster is deleted,
+  with `KUBECONFIG`, `GOLDEN_GATEWAY_URL`, `GOLDEN_DIR` and golden-k8's pinned
+  tools.
+- The postgres, redis and nats images are now the `FROM` lines of
+  `k8s/workloads/images/<type>/Dockerfile`, so Dependabot proposes their
+  updates (after the same 14-day cooldown).
+
+**Fixed:**
+
+- The reference service's graceful-shutdown test no longer uses a fixed port,
+  so it passes next to a local port-forward.
+
 ## v1.2.2 (2026-12-03)
 
 **Fixed:**

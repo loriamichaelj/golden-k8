@@ -11,6 +11,19 @@
     # image reference -> image ID of every image make image built (reference service and spec.apps).
     golden_images: "{{ (lookup('ansible.builtin.file', golden_build_dir ~ '/images.json', errors='ignore') or '{}') | from_json }}"
 
+# Backing service images are the FROM lines of k8s/workloads/images/<type>/Dockerfile
+# (kept there so Dependabot can update them).
+- name: Read the backing service images
+  ansible.builtin.set_fact:
+    golden_workloads: >-
+      {%- set backing = {} -%}
+      {%- for type, b in golden_workloads.backing.items() -%}
+      {%-   set image = lookup('ansible.builtin.file', golden_workloads_dir ~ '/images/' ~ type ~ '/Dockerfile')
+                        | regex_search('(?m)^FROM\\s+(\\S+)', '\\1') | first -%}
+      {%-   set _ = backing.update({type: b | combine({'image': image})}) -%}
+      {%- endfor -%}
+      {{ golden_workloads | combine({'backing': backing}) }}
+
 # One namespace per application, next to the platform's own. Pods of an
 # application get gateway access only through per-component policies.
 - name: Add the application namespaces
@@ -19,7 +32,8 @@
       {%- set all = golden_platform_namespaces | list -%}
       {%- for app in golden_config.spec.apps -%}
       {%-   set exposed = app.components | selectattr('expose', 'defined') | list -%}
-      {%-   set _ = all.append({'name': app.name, 'tier': 'workload', 'gatewayAccess': exposed | length > 0, 'scopedGateway': true}) -%}
+      {%-   set _ = all.append({'name': app.name, 'tier': 'workload', 'gatewayAccess': exposed | length > 0,
+                              'scopedGateway': true, 'quota': app.quota}) -%}
       {%- endfor -%}
       {{ all }}
 

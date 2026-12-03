@@ -40,5 +40,5 @@ event-driven system, and the field reference.
 
 ## What runs where
 
-- **`dev` (provider local, `apply: true`):** the `deploy + smoke (kind)` job runs in your repository's `ci` environment. GitHub creates that environment on the first run; add protection rules to it if you want approvals.
+- **`dev` (provider local, `apply: true`):** the `deploy + smoke (kind)` job runs in your repository's `ci` environment. GitHub creates that environment on the first run; add protection rules to it if you want approvals. Add `test-command` to run your own tests after the smoke tests, before the cluster is deleted: it runs with bash in your checkout, with `KUBECONFIG` (the kind cluster), `GOLDEN_GATEWAY_URL` (send your route's `Host` header), `GOLDEN_DIR` (the golden-k8 checkout) and golden-k8's pinned tools on `PATH`.
 - **`prod` (cloud):** the `render + schema check` job. No credentials are used or needed. golden-k8 refuses to apply cloud environments.

@@ -13,11 +13,15 @@ spec:
     enabled: false
   apps:
     - name: ingest
+      # Generated once in the namespace, never in this file: loaded below with envFromSecrets.
+      secrets:
+        - {name: ingest-keys, generate: [SIGNING_KEY]}
       components:
         - name: intake
           type: service
           build: {context: reference}
           env: {SERVICE_NAME: intake}
+          envFromSecrets: [ingest-keys]   # SIGNING_KEY
           health: {readiness: /readyz, liveness: /healthz}
           metrics: {path: /metrics}
           expose: {host: ingest.localtest.me}
@@ -28,6 +32,7 @@ spec:
           replicas: 2
           env: {SERVICE_NAME: processor, PORT: "9100"}
           metrics: {path: /metrics, port: 9100}
+          health: {port: 9100, readiness: /readyz, liveness: /healthz}   # workers name their probe port
           uses: [events, store]
         - name: sweeper
           type: cronjob

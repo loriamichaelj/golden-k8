@@ -25,8 +25,12 @@ updates:
       go:
         patterns: ["*"]
 
+  # The reference service image, and the images of the postgres, redis and
+  # nats component types (k8s/workloads/images/<type>/Dockerfile, never built).
   - package-ecosystem: docker
-    directory: /reference
+    directories:
+      - /reference
+      - /k8s/workloads/images/*
     schedule:
       interval: weekly
     cooldown:

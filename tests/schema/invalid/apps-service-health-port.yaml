@@ -1,0 +1,11 @@
+# expect: does not match schema/golden.schema.json
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      components:
+        - {name: web, type: service, image: "a/b:1", health: {port: 9100}}

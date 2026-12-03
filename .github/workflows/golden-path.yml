@@ -35,6 +35,14 @@ on:
           environment is rendered and schema-checked.
         type: boolean
         default: false
+      test-command:
+        description: >-
+          Your own tests, run with bash in your repository's checkout after the smoke tests and before the
+          kind cluster is deleted (apply runs only; a failure fails the run). KUBECONFIG points at the
+          cluster, GOLDEN_GATEWAY_URL is the shared Gateway (send your route's Host header), GOLDEN_DIR is
+          the golden-k8 checkout, and golden-k8's pinned tools (kubectl, yq, ...) are on PATH.
+        type: string
+        default: ""
       golden-repository:
         description: Repository to check out golden-k8 from when the caller is not golden-k8.
         type: string
@@ -301,6 +309,22 @@ jobs:
       - name: Observability (Grafana via the Gateway, targets up, memory budget)
         run: mise exec -- scripts/observability.sh check
 
+      # The caller's command, from an input: passed through the environment,
+      # never interpolated into the script.
+      - name: Your tests (test-command)
+        if: inputs.test-command != ''
+        working-directory: ${{ github.workspace }}
+        env:
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: |
+          eval "$(mise env -C .golden-k8 -s bash)"
+          GOLDEN_DIR="$PWD/.golden-k8"
+          KUBECONFIG="$(yq -r '.kubeconfig_path' "$GOLDEN_DIR/build/contract.json")"
+          GOLDEN_GATEWAY_URL="http://127.0.0.1:$(yq -r '.spec.cluster.providerOverrides.hostHttpPort // 80' "$GOLDEN_DIR/build/config.json")"
+          export GOLDEN_DIR KUBECONFIG GOLDEN_GATEWAY_URL
+          bash -euo pipefail -c "$TEST_COMMAND"
+          printf '### Your tests\n\n✅ The test-command input passed.\n' > "$GOLDEN_DIR/build/summary/tests.md"
+
       - name: Cluster diagnostics
         if: failure()
         run: |
@@ -314,7 +338,7 @@ jobs:
       - name: Job summary
         if: always()
         run: |
-          for part in image render bootstrap smoke observability; do
+          for part in image render bootstrap smoke observability tests; do
             if [ -f "build/summary/$part.md" ]; then cat "build/summary/$part.md"; echo; fi
           done >> "$GITHUB_STEP_SUMMARY"
 

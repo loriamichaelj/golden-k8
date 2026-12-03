@@ -38,6 +38,16 @@ is not listed in `uses` times out, which is the point.
    from your repository's CI (see the consumer example): it builds your images,
    creates a kind cluster, deploys, smoke-tests and tears it down.
 
+## Applications
+
+Each entry of `spec.apps` has a `name` (it is also its namespace), its
+`components`, and optionally:
+
+| Field | Meaning |
+|---|---|
+| `quota` | size of the namespace's ResourceQuota: `small` (1 CPU / 2 GiB requested, 10 pods), `standard` (default: 2 CPU / 4 GiB, 20 pods) or `large` (4 CPU / 8 GiB, 40 pods; the platform maximum). Limits are twice the requests. `make render` fails, with the numbers, when the components do not fit. |
+| `secrets` | Secrets generated once in the namespace: `{name, generate: [KEY, ...], length}` (`length` 32 by default). Values are random, never in the repository, the rendered manifests or the logs; keys added later are generated and existing values never change. Load one with `envFromSecrets`. |
+
 ## Components
 
 Every component has a `name` (unique in the application; it is also the Service
@@ -54,10 +64,11 @@ name other components use as a host) and a `type`.
 |---|---|---|
 | `image` / `build` | service, worker, cronjob | a registry reference, or `build: {context, dockerfile}` to build locally (local and existing clusters only) |
 | `command`, `args`, `env` | service, worker, cronjob | as in a container spec; `env` is plain values |
-| `envFromSecrets` | service, worker, cronjob | Secrets in the application's namespace to load as environment |
+| `envFromSecrets` | service, worker, cronjob | Secrets in the application's namespace to load as environment: one of the application's `secrets`, or one you create |
 | `runAsUser` | service, worker, cronjob | for images whose `USER` is a name: golden-k8 refuses to run as root |
 | `resources` | all | `small` (default), `medium`, `large` |
 | `port`, `replicas`, `health`, `autoscaling` | service (`replicas` also worker) | container port (8080), replica count, probe paths (`/`), CPU autoscaling |
+| `health` | worker | `port` (required), `readiness` (`/`), `liveness` (the readiness path): HTTP probes for a worker |
 | `expose` | service | `host`, `path` (`/`), `stripPrefix`, `smokePath`: an HTTPRoute on the shared Gateway |
 | `metrics` | service, worker | `path` (and `port`, required for workers): scraped by Prometheus inside the cluster; on an exposed service's own port the Gateway answers 404 for it |
 | `uses` | service, worker, cronjob | components this one connects to |
@@ -111,9 +122,10 @@ line of each file.
   Secret listed in `envFromSecrets`).
 - `uses` connects components of one application. Calls between applications are
   not opened.
-- Secrets are not created from the parameter file. Create them in the
-  application's namespace yourself, or with your secrets tooling, and list them in
-  `envFromSecrets`.
+- Secrets with values from elsewhere (API keys, certificates) are not created
+  from the parameter file. Create them in the application's namespace yourself,
+  or with your secrets tooling, and list them in `envFromSecrets`; `secrets`
+  only generates random values.
 - Removing a component from the file deletes what golden-k8 created for it, but
   keeps its volumes and credentials. Removing an application takes it off the
   Gateway (its routes are deleted and its namespace may no longer attach any) and
