@@ -1,0 +1,15 @@
+# Needs more than the standard quota (22 pods, 5500m CPU limits): fits large.
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: apps-large-quota
+spec:
+  provider: local
+  app:
+    enabled: false
+  apps:
+    - name: wide
+      quota: large
+      components:
+        - {name: a, type: service, image: "ghcr.io/acme/a:1", replicas: 10}
+        - {name: b, type: service, image: "ghcr.io/acme/b:1", replicas: 10}

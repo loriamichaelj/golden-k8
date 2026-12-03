@@ -13,6 +13,7 @@ spec:
     enabled: false   # the bundled reference service is not needed here
   apps:
     - name: monolith
+      quota: small                      # namespace quota: small, standard (default) or large
       components:
         - name: web
           type: service

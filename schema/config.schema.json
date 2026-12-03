@@ -23,7 +23,9 @@
             },
             "apps": {
               "items": {
+                "required": ["quota", "secrets"],
                 "properties": {
+                  "secrets": { "items": { "required": ["name", "generate", "length"] } },
                   "components": {
                     "items": {
                       "allOf": [
@@ -40,7 +42,10 @@
                         },
                         {
                           "if": { "properties": { "type": { "const": "worker" } }, "required": ["type"] },
-                          "then": { "required": ["resources", "command", "args", "env", "envFromSecrets", "internetEgress", "uses", "image", "replicas"] }
+                          "then": {
+                            "required": ["resources", "command", "args", "env", "envFromSecrets", "internetEgress", "uses", "image", "replicas"],
+                            "properties": { "health": { "required": ["port", "readiness", "liveness"] } }
+                          }
                         },
                         {
                           "if": { "properties": { "type": { "const": "cronjob" } }, "required": ["type"] },

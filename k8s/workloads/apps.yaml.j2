@@ -69,10 +69,16 @@ capabilities:
     - name: metrics
       containerPort: {{ c.metrics.port }}
 {% endif %}
-{% elif c.metrics is defined %}
+{% elif c.metrics is defined or c.health is defined %}
   ports:
+{% if c.metrics is defined %}
     - name: metrics
       containerPort: {{ c.metrics.port }}
+{% endif %}
+{% if c.health is defined and (c.metrics is not defined or c.health.port != c.metrics.port) %}
+    - name: health
+      containerPort: {{ c.health.port }}
+{% endif %}
 {% endif %}
 {% if env %}
   env: {{ env | to_json }}
@@ -80,17 +86,19 @@ capabilities:
 {% if envfrom %}
   envFrom: {{ envfrom | to_json }}
 {% endif %}
-{% if c.type == 'service' %}
+{% if c.type == 'service' or c.health is defined %}
+{# Services probe their service port; workers the port in health.port. #}
+{% set probe_port = 'http' if c.type == 'service' else c.health.port %}
   startupProbe:
-    httpGet: {path: {{ c.health.readiness }}, port: http}
+    httpGet: {path: {{ c.health.readiness }}, port: {{ probe_port }}}
     periodSeconds: 2
     failureThreshold: 60
   readinessProbe:
-    httpGet: {path: {{ c.health.readiness }}, port: http}
+    httpGet: {path: {{ c.health.readiness }}, port: {{ probe_port }}}
     periodSeconds: 5
     failureThreshold: 2
   livenessProbe:
-    httpGet: {path: {{ c.health.liveness }}, port: http}
+    httpGet: {path: {{ c.health.liveness }}, port: {{ probe_port }}}
     periodSeconds: 10
     failureThreshold: 3
 {% endif %}

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -53,8 +55,19 @@ func TestRunGracefulShutdown(t *testing.T) {
 	var logs bytes.Buffer
 	ready := make(chan string, 1)
 	done := make(chan error, 1)
+	// A port nothing listens on (PORT=0 is refused): a fixed one can be taken,
+	// e.g. by a kubectl port-forward on 127.0.0.1 next to the wildcard listener.
+	var lc net.ListenConfig
+	free, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := strconv.Itoa(free.Addr().(*net.TCPAddr).Port)
+	if err := free.Close(); err != nil {
+		t.Fatal(err)
+	}
 	go func() {
-		done <- run(ctx, env(map[string]string{"PORT": "18080", "SHUTDOWN_DELAY": "300ms"}), &logs, ready)
+		done <- run(ctx, env(map[string]string{"PORT": port, "SHUTDOWN_DELAY": "300ms"}), &logs, ready)
 	}()
 
 	var addr string

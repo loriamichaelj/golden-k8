@@ -65,8 +65,8 @@
   vars:
     render_usage: >-
       {%- set out = [] -%}
-      {%- set q = golden_workloads.quota -%}
       {%- for app in golden_config.spec.apps -%}
+      {%-   set q = golden_workloads.quotas[app.quota] -%}
       {%-   set n = namespace(req_cpu=0, req_mem=0, lim_cpu=0, lim_mem=0, pods=0) -%}
       {%-   for c in app.components -%}
       {%-     set r = golden_workloads.resources[c.resources] -%}
@@ -83,7 +83,7 @@
               or n.lim_cpu > q.limits.cpuM or n.lim_mem > q.limits.memMi or n.pods > q.pods -%}
       {%-     set _ = out.append(app.name ~ ': needs ' ~ n.req_cpu ~ 'm CPU / ' ~ n.req_mem ~ 'Mi requested, '
                 ~ n.lim_cpu ~ 'm / ' ~ n.lim_mem ~ 'Mi limits, ' ~ n.pods
-                ~ ' pods (with one extra pod per Deployment while it rolls out); the namespace allows '
+                ~ ' pods (with one extra pod per Deployment while it rolls out); its quota (' ~ app.quota ~ ') allows '
                 ~ q.requests.cpuM ~ 'm / ' ~ q.requests.memMi ~ 'Mi, ' ~ q.limits.cpuM ~ 'm / '
                 ~ q.limits.memMi ~ 'Mi, ' ~ q.pods ~ ' pods') -%}
       {%-   endif -%}
@@ -94,7 +94,8 @@
       - render_usage | length == 0
     fail_msg: >-
       spec.apps does not fit the per-application namespace quota. {{ render_usage | join('. ') }}.
-      Use smaller resources or fewer replicas, or split the application in two.
+      Use smaller resources or fewer replicas, a larger spec.apps[].quota (small, standard, large), or split the
+      application in two.
     quiet: true
   when: golden_config.spec.apps | length > 0
 

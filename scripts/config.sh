@@ -55,7 +55,12 @@ yq eval-all -o json '. as $doc ireduce ({}; . * $doc) | sort_keys(..)' "${layers
 # shellcheck disable=SC2016  # $d and $app are yq variables, not shell ones
 COMPONENT_DEFAULTS="$DEFAULTS_DIR/components.yaml" yq -i -o json '
   (load(strenv(COMPONENT_DEFAULTS))) as $d
+  | .spec.apps[] |= ({"quota": "standard", "secrets": []} * .)
+  | .spec.apps[].secrets[] |= ({"length": 32} * .)
   | .spec.apps[].components[] |= (($d[.type] // {}) * .)
+  | (.spec.apps[].components[] | select(.type == "worker" and has("health")) | .health)
+      |= ({"readiness": "/"} * .) | (.spec.apps[].components[] | select(.type == "worker" and has("health")) | .health)
+      |= ({"liveness": .readiness} * .)
   | (.spec.apps[].components[] | select(has("expose")) | .expose) |= ({"path": "/", "stripPrefix": false} * .)
   | (.spec.apps[].components[] | select(has("expose")) | .expose) |= (. * {"smokePath": (.smokePath // .path)})
   | (.spec.apps[].components[] | select(has("build")) | .build) |= ({"dockerfile": "Dockerfile"} * .)
@@ -100,6 +105,12 @@ errors="$(yq -r '
          else "" end) as $why
       | select($why != "")
       | "spec.apps[" + $a.name + "].components[" + $c.name + "].uses: \"" + . + "\" " + $why),
+
+    # spec.apps: generated secrets
+    (.spec.apps // [] | .[] | . as $a | (.secrets // []) | group_by(.name) | .[] | select(length > 1)
+      | "spec.apps[" + $a.name + "].secrets: duplicate secret name \"" + .[0].name + "\""),
+    (.spec.apps // [] | .[] | . as $a | (.secrets // [])[] | select(.name | test("-credentials$"))
+      | "spec.apps[" + $a.name + "].secrets[" + .name + "]: names ending in -credentials belong to postgres and redis components"),
 
     # spec.apps: exposure, builds, scaling
     ([.spec.apps // [] | .[] | .components[] | select(has("expose")) | .expose.host + .expose.path]

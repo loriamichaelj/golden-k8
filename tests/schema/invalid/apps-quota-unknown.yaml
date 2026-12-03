@@ -1,0 +1,12 @@
+# expect: 'huge' is not one of
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      quota: huge
+      components:
+        - {name: web, type: service, image: "a/b:1"}

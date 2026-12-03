@@ -103,9 +103,10 @@ jobs:
     with:
       config-file: environments/dev.yaml
       apply: true   # provider local: runs end to end on kind in the runner
+      test-command: make e2e   # optional: your own tests, against the cluster, before it is deleted
 ```
 
-Each run validates the parameter file, runs the Terraform tests, then either deploys to kind with smoke tests or renders and schema-checks the manifests, with summaries on the run page. See [`examples/consumer/`](examples/consumer/) for a complete caller repository.
+Each run validates the parameter file, runs the Terraform tests, then either deploys to kind with smoke tests (and your `test-command`, with `KUBECONFIG` and `GOLDEN_GATEWAY_URL` set) or renders and schema-checks the manifests, with summaries on the run page. See [`examples/consumer/`](examples/consumer/) for a complete caller repository.
 
 `@v1` follows compatible releases; pin an exact tag (`@v1.2.2`) to control upgrades. Changes are in [`CHANGELOG.md`](CHANGELOG.md).
 
