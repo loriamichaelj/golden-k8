@@ -108,7 +108,7 @@ jobs:
 
 Each run validates the parameter file, runs the Terraform tests, then either deploys to kind with smoke tests (and your `test-command`, with `KUBECONFIG` and `GOLDEN_GATEWAY_URL` set) or renders and schema-checks the manifests, with summaries on the run page. See [`examples/consumer/`](examples/consumer/) for a complete caller repository.
 
-`@v1` follows compatible releases; pin an exact tag (`@v1.2.2`) to control upgrades. Changes are in [`CHANGELOG.md`](CHANGELOG.md).
+`@v1` follows compatible releases; pin an exact tag (`@v1.3.0`) to control upgrades. Changes are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Checks
 
