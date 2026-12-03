@@ -42,7 +42,7 @@ on:
       golden-ref:
         description: golden-k8 ref (tag, branch or SHA) for that checkout.
         type: string
-        default: v1.2.1
+        default: v1.2.2
       checkout:
         description: >-
           auto: use the caller's own commit when the caller is golden-k8 or a copy of it.
