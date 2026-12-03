@@ -50,6 +50,20 @@ if out="$(env -u GITHUB_ACTIONS CI=true scripts/config.sh "$f" "$tmp/out.json" 2
 else
   bad "$f is forced to lite in CI, with a warning" "$out"
 fi
+f=tests/schema/valid/minimal-local.yaml
+if out="$(env -u GITHUB_ACTIONS CI=true GOLDEN_CI_PROFILE=standard scripts/config.sh "$f" "$tmp/out.json" 2>&1)" \
+  && [ "$(yq -r '.spec.observability.profile' "$tmp/out.json")" = standard ]; then
+  ok "$f runs standard in CI with GOLDEN_CI_PROFILE=standard (input ci-profile)"
+else
+  bad "$f runs standard in CI with GOLDEN_CI_PROFILE=standard (input ci-profile)" "$out"
+fi
+if out="$(env -u GITHUB_ACTIONS CI=true GOLDEN_CI_PROFILE=full scripts/config.sh "$f" "$tmp/out.json" 2>&1)"; then
+  bad "GOLDEN_CI_PROFILE=full is refused" "accepted"
+elif printf '%s' "$out" | grep -Fq "must be lite or standard"; then
+  ok "GOLDEN_CI_PROFILE=full is refused"
+else
+  bad "GOLDEN_CI_PROFILE=full is refused" "$out"
+fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

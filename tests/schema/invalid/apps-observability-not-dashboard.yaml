@@ -1,0 +1,12 @@
+# expect: not a JSON object
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      observability: {dashboards: [tests/schema/files/not-a-dashboard.json]}
+      components:
+        - {name: web, type: service, image: "a/b:1"}

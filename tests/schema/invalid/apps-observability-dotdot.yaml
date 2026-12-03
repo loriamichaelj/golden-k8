@@ -1,0 +1,12 @@
+# expect: paths must stay inside the repository
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      observability: {dashboards: [examples/../../outside.json]}
+      components:
+        - {name: web, type: service, image: "a/b:1"}

@@ -55,7 +55,7 @@ yq eval-all -o json '. as $doc ireduce ({}; . * $doc) | sort_keys(..)' "${layers
 # shellcheck disable=SC2016  # $d and $app are yq variables, not shell ones
 COMPONENT_DEFAULTS="$DEFAULTS_DIR/components.yaml" yq -i -o json '
   (load(strenv(COMPONENT_DEFAULTS))) as $d
-  | .spec.apps[] |= ({"quota": "standard", "secrets": []} * .)
+  | .spec.apps[] |= ({"quota": "standard", "secrets": [], "observability": {"dashboards": [], "rules": []}} * .)
   | .spec.apps[].secrets[] |= ({"length": 32} * .)
   | .spec.apps[].components[] |= (($d[.type] // {}) * .)
   | (.spec.apps[].components[] | select(.type == "worker" and has("health")) | .health)
@@ -112,6 +112,16 @@ errors="$(yq -r '
     (.spec.apps // [] | .[] | . as $a | (.secrets // [])[] | select(.name | test("-credentials$"))
       | "spec.apps[" + $a.name + "].secrets[" + .name + "]: names ending in -credentials belong to postgres and redis components"),
 
+    # spec.apps: observability files become resources named after the file
+    (.spec.apps // [] | .[] | . as $a
+      | [.observability.dashboards[] | split("/") | .[-1] | sub("\\.json$"; "") | downcase | sub("[^a-z0-9-]+"; "-")]
+      | group_by(.) | .[] | select(length > 1)
+      | "spec.apps[" + $a.name + "].observability.dashboards: two files named " + .[0] + " (file names must differ)"),
+    (.spec.apps // [] | .[] | . as $a
+      | [.observability.rules[] | split("/") | .[-1] | sub("\\.ya?ml$"; "") | downcase | sub("[^a-z0-9-]+"; "-")]
+      | group_by(.) | .[] | select(length > 1)
+      | "spec.apps[" + $a.name + "].observability.rules: two files named " + .[0] + " (file names must differ)"),
+
     # spec.apps: exposure, builds, scaling
     ([.spec.apps // [] | .[] | .components[] | select(has("expose")) | .expose.host + .expose.path]
       | group_by(.) | .[] | select(length > 1)
@@ -129,6 +139,35 @@ errors="$(yq -r '
       | "spec.apps[" + $a.name + "].components[" + .name + "].autoscaling.maxReplicas: must be >= replicas")
   ] | .[]
 ' "$tmp")"
+
+# Files an application brings (spec.apps[].observability) are relative to the
+# repository that holds the parameter file (the directory itself outside git),
+# like build contexts: they must exist there and parse.
+env_dir="$(cd "$(dirname "$env_file")" && pwd)"
+source_root="$(git -C "$env_dir" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$env_dir")"
+# shellcheck disable=SC2016  # $a is a yq variable
+while IFS=$'\t' read -r app kind path; do
+  [ -n "$path" ] || continue
+  where="spec.apps[$app].observability.$kind: $path"
+  f="$source_root/$path"
+  if [[ "/$path/" == */../* ]]; then
+    errors+=$'\n'"$where: paths must stay inside the repository (no ..)"
+  elif [ ! -f "$f" ]; then
+    errors+=$'\n'"$where: no such file in $source_root"
+  elif [ "$kind" = dashboards ]; then
+    if [ "$(wc -c < "$f")" -gt 900000 ]; then
+      errors+=$'\n'"$where: over 900 kB (a ConfigMap holds at most 1 MiB)"
+    elif ! yq -p json -e 'type == "!!map"' "$f" > /dev/null 2>&1; then
+      errors+=$'\n'"$where: not a JSON object (a Grafana dashboard)"
+    fi
+  elif ! yq -e '(.groups // .spec.groups) | type == "!!seq" and length > 0' "$f" > /dev/null 2>&1; then
+    errors+=$'\n'"$where: no rule groups (a rules file's groups:, or a PrometheusRule's spec.groups)"
+  fi
+done < <(yq -r '.spec.apps[] | .name as $a
+  | ((.observability.dashboards[] | [$a, "dashboards", .] | @tsv),
+     (.observability.rules[] | [$a, "rules", .] | @tsv))' "$tmp")
+errors="${errors#$'\n'}"
+
 if [ -n "$errors" ]; then
   printf '%s\n' "$errors" | sed 's/^/  /' >&2
   fail "$env_file failed semantic checks"
@@ -144,18 +183,25 @@ case "$provider" in
     ;;
 esac
 
-# 5. CI always runs the lite observability profile: runners have ~7 GB of RAM.
+# 5. CI runs the profile GOLDEN_CI_PROFILE names (lite unless the workflow's
+#    ci-profile input says standard), whatever the parameter file says: a
+#    runner's memory, not the environment, decides what fits.
 profile="$(yq -r '.spec.observability.profile' "$tmp")"
-if [ "${CI:-}" = "true" ] && [ "$profile" != "lite" ]; then
-  warn "spec.observability.profile '$profile' is ignored in CI: using lite"
-  yq -i -o json '.spec.observability.profile = "lite"' "$tmp"
+if [ "${CI:-}" = "true" ]; then
+  ci_profile="${GOLDEN_CI_PROFILE:-lite}"
+  case "$ci_profile" in
+    lite | standard) ;;
+    *) fail "GOLDEN_CI_PROFILE (the ci-profile input) must be lite or standard, not '$ci_profile'" ;;
+  esac
+  if [ "$profile" != "$ci_profile" ]; then
+    warn "spec.observability.profile '$profile' is ignored in CI: using $ci_profile (input ci-profile)"
+    P="$ci_profile" yq -i -o json '.spec.observability.profile = strenv(P)' "$tmp"
+  fi
 fi
 
 mv "$tmp" "$out_file"
 trap - EXIT
-# Where spec.apps[].components[].build.context is relative to: the repository
-# that holds the parameter file (the directory itself outside git).
-env_dir="$(cd "$(dirname "$env_file")" && pwd)"
-git -C "$env_dir" rev-parse --show-toplevel 2>/dev/null > "$(dirname "$out_file")/source-root" \
-  || printf '%s\n' "$env_dir" > "$(dirname "$out_file")/source-root"
+# Where spec.apps[].components[].build.context and the observability files are
+# relative to (see above).
+printf '%s\n' "$source_root" > "$(dirname "$out_file")/source-root"
 printf 'config: %s → %s (%s)\n' "$env_file" "${out_file#"$ROOT"/}" "$provider" >&2

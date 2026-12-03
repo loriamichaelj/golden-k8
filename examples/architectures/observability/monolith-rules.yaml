@@ -1,0 +1,21 @@
+# Alert rules for the monolith example, as a Prometheus rules file. A
+# PrometheusRule manifest works too (its spec.groups is used).
+groups:
+  - name: monolith
+    rules:
+      - alert: MonolithDown
+        expr: absent(up{namespace="monolith", job="web"} == 1)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: No instance of the monolith's web component is up
+      - alert: MonolithErrors
+        expr: |
+          sum(rate(reference_http_requests_total{namespace="monolith", code=~"5.."}[5m]))
+            / sum(rate(reference_http_requests_total{namespace="monolith"}[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 5% of the monolith's requests fail ({{ $value | humanizePercentage }})"

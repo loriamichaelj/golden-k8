@@ -26,6 +26,38 @@ releases:
     values_file: kube-prometheus-stack.yaml
     wait_timeout: 10m
 
+  # standard profile: logs (Loki, fed by Alloy) and traces (Tempo, fed by
+  # Alloy's OTLP receiver). Alloy comes last: it needs both to be up.
+  - name: loki
+    group: observability
+    profiles: [standard]
+    chart: loki
+    repo: https://grafana-community.github.io/helm-charts
+    version: 21.4.1
+    namespace: monitoring
+    values_file: loki.yaml
+    wait_timeout: 10m
+
+  - name: tempo
+    group: observability
+    profiles: [standard]
+    chart: tempo
+    repo: https://grafana-community.github.io/helm-charts
+    version: 3.2.1
+    namespace: monitoring
+    values_file: tempo.yaml
+    wait_timeout: 10m
+
+  - name: alloy
+    group: observability
+    profiles: [standard]
+    chart: alloy
+    repo: https://grafana.github.io/helm-charts
+    version: 1.16.0
+    namespace: monitoring
+    values_file: alloy.yaml
+    wait_timeout: 5m
+
   # Resource metrics for the HPA. Managed clouds ship their own.
   - name: metrics-server
     group: observability

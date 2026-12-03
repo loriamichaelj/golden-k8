@@ -1,0 +1,13 @@
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      observability:
+        dashboards: [examples/architectures/observability/monolith.json]
+        rules: [examples/architectures/observability/monolith-rules.yaml, tests/apps/files/orders-rules.yaml]
+      components:
+        - {name: web, type: service, image: "a/b:1"}

@@ -94,6 +94,24 @@ spec:
 
 What you get is the same on kind and in the cloud examples; the parameter file only names the cluster. [`examples/architectures/`](examples/architectures/) has the full field reference, how images reach the cluster, and how to try each shape with `make up`.
 
+## Observability
+
+`spec.observability.profile` picks how much runs in the `monitoring` namespace. Grafana is served on the shared Gateway (`make grafana` prints the login) and every application is scraped by Prometheus.
+
+| Profile | What runs | Memory |
+|---|---|---|
+| `lite` (default) | Prometheus, Grafana, kube-state-metrics, node-exporter; trimmed rules, no Alertmanager | under 1.5 GB |
+| `standard` | adds Alertmanager and the full rule set, logs (Loki, fed by Alloy from every container) and traces (Tempo): applications get `OTEL_EXPORTER_OTLP_ENDPOINT` and may reach Alloy's OTLP ports | under 4 GB |
+
+Applications bring their own Grafana dashboards and alert rules, as files in their repository:
+
+```yaml
+    - name: shop
+      observability:
+        dashboards: [dashboards/shop.json]   # a Grafana folder named shop
+        rules: [alerts/shop-rules.yaml]      # a rules file (groups:) or a PrometheusRule
+```
+
 ## Use it from your repository
 
 ```yaml
@@ -104,6 +122,7 @@ jobs:
       config-file: environments/dev.yaml
       apply: true   # provider local: runs end to end on kind in the runner
       test-command: make e2e   # optional: your own tests, against the cluster, before it is deleted
+      ci-profile: standard     # optional: logs and traces in CI too (default lite)
 ```
 
 Each run validates the parameter file, runs the Terraform tests, then either deploys to kind with smoke tests (and your `test-command`, with `KUBECONFIG` and `GOLDEN_GATEWAY_URL` set) or renders and schema-checks the manifests, with summaries on the run page. See [`examples/consumer/`](examples/consumer/) for a complete caller repository.

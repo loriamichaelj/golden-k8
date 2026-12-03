@@ -1,0 +1,16 @@
+# A PrometheusRule manifest: golden-k8 uses its spec.groups and sets the rest.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: anything
+  namespace: ignored
+spec:
+  groups:
+    - name: orders
+      rules:
+        - alert: OrdersDown
+          expr: absent(up{namespace="orders"} == 1)
+          for: 5m
+          labels: {severity: critical}
+          annotations:
+            summary: "{{ $labels.job }} is down"

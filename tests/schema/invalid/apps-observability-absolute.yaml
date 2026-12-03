@@ -1,0 +1,12 @@
+# expect: does not match
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      observability: {dashboards: [/etc/dash.json]}
+      components:
+        - {name: web, type: service, image: "a/b:1"}

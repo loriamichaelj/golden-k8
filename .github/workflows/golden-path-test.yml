@@ -39,6 +39,16 @@ jobs:
               kubectl -n shop rollout status deployment/orders --timeout=60s &&
               curl -fsS -H 'Host: shop.localtest.me' "$GOLDEN_GATEWAY_URL/api/orders/chain" | grep -q '"service":"catalog"'
           - {name: event-driven, file: examples/architectures/environments/event-driven.yaml, apply: true}
+          # ci-profile standard: Alertmanager, Loki, Tempo and Alloy on the runner; the
+          # monolith brings a dashboard and alert rules (spec.apps[].observability).
+          - name: standard
+            file: examples/architectures/environments/monolith.yaml
+            apply: true
+            profile: standard
+            test: >-
+              kubectl -n monitoring get --raw
+              /api/v1/namespaces/monitoring/services/http:alertmanager-operated:9093/proxy/api/v2/status
+              | grep -q '"cluster"'
           - {name: "aws, remote checkout", env: aws-example, checkout: remote}
           - {name: gcp, env: gcp-example}
           - {name: azure, env: azure-example}
@@ -48,5 +58,6 @@ jobs:
       apply: ${{ matrix.apply || false }}
       checkout: ${{ matrix.checkout || 'auto' }}
       test-command: ${{ matrix.test || '' }}
+      ci-profile: ${{ matrix.profile || 'lite' }}
       golden-repository: ${{ github.repository }}
       golden-ref: ${{ github.sha }}

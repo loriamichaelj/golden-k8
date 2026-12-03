@@ -25,8 +25,19 @@ check() {
   if [ -z "$out" ]; then ok "$1"; else bad "$1" "$out"; fi
 }
 
+# expect_count <name> <count> <yq condition>: documents of apps.yaml matching it
+# (evaluated one document at a time; collecting them with eval-all and [.]
+# miscounts in some yq versions).
+expect_count() {
+  local n
+  n="$(yq e -N "select($3) | .metadata.name" build/rendered/apps.yaml 2>&1 | grep -c .)"
+  if [ "$n" = "$2" ]; then ok "$1"; else bad "$1" "expected $2, found $n"; fi
+}
+
 render() { # <environment file>: config + render, output in $out
-  out="$(scripts/config.sh "$1" build/config.json 2>&1 && scripts/render.sh build/config.json 2>&1)"
+  # Each file's own observability profile, in CI too (it decides what renders).
+  out="$(GOLDEN_CI_PROFILE="$(yq -r '.spec.observability.profile // "lite"' "$1")" \
+    scripts/config.sh "$1" build/config.json 2>&1 && scripts/render.sh build/config.json 2>&1)"
 }
 
 echo "valid:"
@@ -64,6 +75,26 @@ for f in examples/architectures/environments/*.yaml tests/apps/valid/*.yaml; do
        | select(.readinessProbe.httpGet.port != $port or .livenessProbe.httpGet.port != $port or .startupProbe.httpGet.port != $port)
        | \"probes: \" + (.readinessProbe | tostring)"
   done < <(yq -r '.spec.apps[] | .name as $a | .components[] | select(.type == "worker" and has("health")) | $a + "/" + .name + "/" + (.health.port | tostring)' build/config.json)
+  # Dashboards and rules an application brings (spec.apps[].observability).
+  expect_count "$f: dashboards load in Grafana, in their application's folder" \
+    "$(yq '[.spec.apps[].observability.dashboards[]] | length' build/config.json)" \
+    '.kind == "ConfigMap" and .metadata.labels.grafana_dashboard == "1" and .metadata.annotations.grafana_folder == .metadata.namespace'
+  expect_count "$f: rules files become PrometheusRules with groups" \
+    "$(yq '[.spec.apps[].observability.rules[]] | length' build/config.json)" \
+    '.kind == "PrometheusRule" and (.spec.groups | length) > 0'
+  # standard profile: every workload can send traces to Alloy.
+  if [ "$(yq -r '.spec.observability.profile' build/config.json)" = standard ]; then
+    for spec in 'select(.kind == "Deployment") | .spec.template.spec' \
+                'select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec'; do
+      check "$f: workloads get the OTLP endpoint (standard)" "$spec
+        | select([.containers[0].env[] | select(.name == \"OTEL_EXPORTER_OTLP_ENDPOINT\")] | length == 0)
+        | .containers[0].name"
+    done
+    for app in $(yq -r '.spec.apps[].name' build/config.json); do
+      expect_count "$f: $app may reach Alloy's OTLP ports (standard)" 1 \
+        ".kind == \"NetworkPolicy\" and .metadata.namespace == \"$app\" and .metadata.name == \"otlp-to-alloy\""
+    done
+  fi
   # Every application namespace exists with the tenant controls.
   for app in $(yq -r '.spec.apps[].name' build/config.json); do
     # Network policies only ever name pods of their own application.

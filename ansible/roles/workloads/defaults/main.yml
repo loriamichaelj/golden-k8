@@ -13,6 +13,8 @@ workloads_pruned_kinds:
   - {api: networking.k8s.io/v1, kind: NetworkPolicy}
   - {api: monitoring.coreos.com/v1, kind: ServiceMonitor}
   - {api: monitoring.coreos.com/v1, kind: PodMonitor}
+  - {api: monitoring.coreos.com/v1, kind: PrometheusRule}
+  - {api: v1, kind: ConfigMap}
 
 # What publishes an application on the Gateway: deleted from the namespaces of
 # applications removed from spec.apps (the rest of those namespaces is kept).

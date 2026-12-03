@@ -35,6 +35,13 @@ on:
           environment is rendered and schema-checked.
         type: boolean
         default: false
+      ci-profile:
+        description: >-
+          Observability profile in CI, whatever the parameter file says: lite (default) or standard
+          (adds Alertmanager, Loki, Tempo and Alloy; needs about 3 GB more memory, which GitHub's
+          standard runners for public repositories have).
+        type: string
+        default: lite
       test-command:
         description: >-
           Your own tests, run with bash in your repository's checkout after the smoke tests and before the
@@ -158,6 +165,7 @@ jobs:
         env:
           CONFIG_FILE: ${{ inputs.config-file }}
           APPLY: ${{ inputs.apply }}
+          GOLDEN_CI_PROFILE: ${{ inputs.ci-profile }}
         run: |
           make config ENV="$GITHUB_WORKSPACE/$CONFIG_FILE"
           get() { mise exec -- yq -r "$1" build/config.json; }
@@ -257,7 +265,8 @@ jobs:
     timeout-minutes: 25
     environment: ci
     env:
-      # spec.apps[].components[].build.context is relative to the caller's repository.
+      # spec.apps[].components[].build.context and spec.apps[].observability
+      # files are relative to the caller's repository.
       GOLDEN_SOURCE_ROOT: ${{ github.workspace }}
     steps:
       # The caller's own checkout comes first: it holds the build contexts, and
@@ -352,7 +361,15 @@ jobs:
     if: needs.config.outputs.path == 'render'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      # spec.apps[].observability files are relative to the caller's repository.
+      GOLDEN_SOURCE_ROOT: ${{ github.workspace }}
     steps:
+      # First, as in deploy: a later checkout of the same path would delete .golden-k8.
+      - name: Checkout caller
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - *checkout-golden-k8
       - *setup-tools
       - *download-config

@@ -14,6 +14,10 @@ spec:
   apps:
     - name: monolith
       quota: small                      # namespace quota: small, standard (default) or large
+      # Files in this repository: a Grafana dashboard (folder "monolith") and alert rules.
+      observability:
+        dashboards: [examples/architectures/observability/monolith.json]
+        rules: [examples/architectures/observability/monolith-rules.yaml]
       components:
         - name: web
           type: service

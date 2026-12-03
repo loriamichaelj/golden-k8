@@ -23,9 +23,10 @@
             },
             "apps": {
               "items": {
-                "required": ["quota", "secrets"],
+                "required": ["quota", "secrets", "observability"],
                 "properties": {
                   "secrets": { "items": { "required": ["name", "generate", "length"] } },
+                  "observability": { "required": ["dashboards", "rules"] },
                   "components": {
                     "items": {
                       "allOf": [

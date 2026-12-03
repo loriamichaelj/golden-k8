@@ -4,6 +4,34 @@ Releases follow semantic versioning. `vX` always points at the newest `vX.Y.Z`.
 A breaking change to the parameter file bumps both its `apiVersion` and the
 major version.
 
+## Unreleased
+
+**Added:**
+
+- **`standard` observability profile, complete**: next to Alertmanager and the
+  full rule set, logs (Loki, fed by Alloy with every container's output,
+  labelled namespace, pod, container and app) and traces (Tempo, through
+  Alloy's OTLP receiver), with Grafana datasources linking traces to logs.
+  Applications get `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and
+  `OTEL_RESOURCE_ATTRIBUTES`, and a network policy to Alloy's OTLP ports.
+  `make check-observability` also finds pod logs in Loki and a test trace in
+  Tempo. Switching back to `lite` uninstalls Loki, Tempo and Alloy (their
+  volumes are kept).
+- **`spec.apps[].observability`**: `dashboards` (Grafana JSON) and `rules` (a
+  Prometheus rules file or a PrometheusRule manifest) from the application's
+  repository, installed in its namespace. Dashboards go to a Grafana folder
+  named after the application. `make config` checks the files exist and parse;
+  `make check-observability` checks Prometheus loaded the rule groups and
+  Grafana shows the folders.
+- **Reusable workflow `ci-profile` input**: `standard` runs the full profile in
+  CI (default `lite`, as before).
+
+**Changed:**
+
+- The `render + schema check` job checks out the caller's repository (for
+  `spec.apps[].observability` files), like the deploy job.
+- valkey (the `redis` component type) 9.0.7 → 9.1.4.
+
 ## v1.3.0 (2026-12-03)
 
 **Added:**
