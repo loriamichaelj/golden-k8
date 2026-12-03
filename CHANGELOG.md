@@ -4,7 +4,7 @@ Releases follow semantic versioning. `vX` always points at the newest `vX.Y.Z`.
 A breaking change to the parameter file bumps both its `apiVersion` and the
 major version.
 
-## Unreleased
+## v1.2.2 (2026-12-03)
 
 **Fixed:**
 
