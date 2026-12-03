@@ -20,6 +20,16 @@ fail() { printf 'release: %s\n' "$*" >&2; exit 1; }
 info() { printf 'release: %s\n' "$*" >&2; }
 
 semver='^[0-9]+\.[0-9]+\.[0-9]+$'
+placeholder='- Describe the changes in this release.'
+
+# The body of one CHANGELOG section: section "## v1.2.3" or section "## Unreleased".
+section() {
+  awk -v head="$1" '
+    index($0, head) == 1 && (length($0) == length(head) || substr($0, length(head) + 1, 1) == " ") { inside = 1; next }
+    inside && /^## / { exit }
+    inside { print }
+  ' CHANGELOG.md
+}
 
 # The default of the golden-ref input in the reusable workflow.
 current_default() {
@@ -40,12 +50,21 @@ case "${1:-}" in
     [ "$(current_default)" = "$tag" ] || fail "could not set golden-ref's default to $tag"
     info "$workflow: golden-ref defaults to $tag"
 
-    if ! grep -q "^## $tag " CHANGELOG.md; then
-      today="$(date -u +%Y-%m-%d)"
+    today="$(date -u +%Y-%m-%d)"
+    if grep -q "^## $tag " CHANGELOG.md; then
+      :
+    elif grep -Eq '^## Unreleased[[:space:]]*$' CHANGELOG.md; then
+      # What was collected under Unreleased becomes the release's notes.
       awk -v head="## $tag ($today)" '
-        !done && /^## / { print head "\n\n- Describe the changes in this release.\n"; done = 1 }
+        !done && /^## Unreleased[[:space:]]*$/ { print head; done = 1; next }
         { print }
-        END { if (!done) print "\n" head "\n\n- Describe the changes in this release." }
+      ' CHANGELOG.md > CHANGELOG.md.new && mv CHANGELOG.md.new CHANGELOG.md
+      info "CHANGELOG.md: ## Unreleased is now ## $tag ($today); review it"
+    else
+      awk -v head="## $tag ($today)" -v body="$placeholder" '
+        !done && /^## / { print head "\n\n" body "\n"; done = 1 }
+        { print }
+        END { if (!done) print "\n" head "\n\n" body }
       ' CHANGELOG.md > CHANGELOG.md.new && mv CHANGELOG.md.new CHANGELOG.md
       info "CHANGELOG.md: added a $tag section; describe the release there"
     fi
@@ -58,6 +77,15 @@ case "${1:-}" in
     [ "$(current_default)" = "$tag" ] \
       || fail "$workflow defaults golden-ref to $(current_default), not $tag: run scripts/release.sh prepare ${tag#v} first"
     grep -q "^## $tag " CHANGELOG.md || fail "CHANGELOG.md has no '## $tag' section"
+    # The section is published as the release notes.
+    notes="$(section "## $tag")"
+    [ -n "$(printf '%s' "$notes" | tr -d '[:space:]')" ] || fail "CHANGELOG.md: the $tag section is empty"
+    if printf '%s\n' "$notes" | grep -Fxq -- "$placeholder"; then
+      fail "CHANGELOG.md: the $tag section still has the placeholder '$placeholder'"
+    fi
+    if [ -n "$(section "## Unreleased" | tr -d '[:space:]')" ]; then
+      fail "CHANGELOG.md: ## Unreleased still lists changes; move them into the $tag section"
+    fi
     info "ok  $tag: golden-ref default and CHANGELOG match"
     ;;
 

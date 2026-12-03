@@ -1,0 +1,67 @@
+# An application removed from spec.apps keeps its namespace and everything in
+# it (volumes and data included), but it must stop being served: its routes
+# would stay public, and an older route wins a host and path that a new
+# application claims. Delete its routes and close its namespace to the Gateway.
+- name: Look for application namespaces that are no longer in the parameter file
+  kubernetes.core.k8s_info:
+    kind: Namespace
+    label_selectors:
+      - golden-k8/managed=true
+      - golden-k8/tier=workload
+  register: workloads_namespaces
+
+- name: Select the namespaces no longer described
+  ansible.builtin.set_fact:
+    workloads_orphans: >-
+      {{ workloads_namespaces.resources | map(attribute='metadata.name')
+         | reject('in', golden_namespaces | map(attribute='name') | list) | list }}
+
+- name: Find the routes golden-k8 created in them
+  kubernetes.core.k8s_info:
+    api_version: "{{ item.0.api }}"
+    kind: "{{ item.0.kind }}"
+    namespace: "{{ item.1 }}"
+    label_selectors:
+      - app.kubernetes.io/managed-by=golden-k8
+  loop: "{{ workloads_route_kinds | product(workloads_orphans) | list }}"
+  loop_control:
+    label: "{{ item.1 }} {{ item.0.kind }}"
+  register: workloads_orphan_routes
+
+- name: Delete those routes
+  kubernetes.core.k8s:
+    api_version: "{{ item.apiVersion }}"
+    kind: "{{ item.kind }}"
+    name: "{{ item.metadata.name }}"
+    namespace: "{{ item.metadata.namespace }}"
+    state: absent
+  loop: "{{ workloads_orphan_routes.results | map(attribute='resources') | flatten }}"
+  loop_control:
+    label: "{{ item.metadata.namespace }}/{{ item.kind }}/{{ item.metadata.name }}"
+
+# Its own field manager: an apply as golden-k8 with only this label would drop
+# every other field golden-k8 set on the namespace. Adding the application back
+# sets the label to "true" again (role: namespaces).
+- name: Close those namespaces to the Gateway
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ item }}"
+        labels:
+          golden-k8/gateway-access: "false"
+    server_side_apply:
+      field_manager: golden-k8-unpublish
+      force_conflicts: true
+  loop: "{{ workloads_orphans }}"
+
+# Namespaces are never deleted automatically: they hold volumes and data.
+- name: Report namespaces no longer described
+  ansible.builtin.debug:
+    msg: >-
+      Namespace(s) {{ workloads_orphans | join(', ') }} were created by golden-k8 but are no longer in
+      spec.apps. They are no longer reachable through the Gateway; their workloads and data are kept.
+      Delete one with: kubectl delete namespace <name>
+  when: workloads_orphans | length > 0

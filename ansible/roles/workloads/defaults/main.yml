@@ -7,8 +7,15 @@ workloads_pruned_kinds:
   - {api: batch/v1, kind: CronJob}
   - {api: v1, kind: Service}
   - {api: gateway.networking.k8s.io/v1, kind: HTTPRoute}
+  - {api: gateway.envoyproxy.io/v1alpha1, kind: HTTPRouteFilter}
   - {api: autoscaling/v2, kind: HorizontalPodAutoscaler}
   - {api: policy/v1, kind: PodDisruptionBudget}
   - {api: networking.k8s.io/v1, kind: NetworkPolicy}
   - {api: monitoring.coreos.com/v1, kind: ServiceMonitor}
   - {api: monitoring.coreos.com/v1, kind: PodMonitor}
+
+# What publishes an application on the Gateway: deleted from the namespaces of
+# applications removed from spec.apps (the rest of those namespaces is kept).
+workloads_route_kinds:
+  - {api: gateway.networking.k8s.io/v1, kind: HTTPRoute}
+  - {api: gateway.envoyproxy.io/v1alpha1, kind: HTTPRouteFilter}

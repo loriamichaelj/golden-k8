@@ -89,6 +89,44 @@
   retries: 20
   delay: 3
 
+# Metrics on a service's own port are hidden on its public path
+# (k8s/workloads/apps.yaml.j2): the Gateway itself must answer, with the
+# filter's body, never the component.
+- name: Find the routes of the applications
+  kubernetes.core.k8s_info:
+    api_version: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    namespace: "{{ item }}"
+    label_selectors:
+      - app.kubernetes.io/managed-by=golden-k8
+  loop: "{{ golden_config.spec.apps | map(attribute='name') | list }}"
+  register: smoke_app_routes
+
+- name: Request every hidden metrics path through the Gateway (404 from the Gateway)
+  ansible.builtin.uri:
+    url: "{{ golden_gateway_url }}{{ item.path }}"
+    headers:
+      Host: "{{ item.host }}"
+    status_code: 404
+    return_content: true
+    follow_redirects: none
+  loop: >-
+    {%- set out = [] -%}
+    {%- for r in smoke_app_routes.results | map(attribute='resources') | flatten -%}
+    {%-   for rule in r.spec.rules if (rule.filters | default([]) | selectattr('type', 'equalto', 'ExtensionRef') | list) -%}
+    {%-     set _ = out.append({'route': r.metadata.namespace ~ '/' ~ r.metadata.name,
+                                'host': r.spec.hostnames[0], 'path': rule.matches[0].path.value}) -%}
+    {%-   endfor -%}
+    {%- endfor -%}
+    {{ out }}
+  loop_control:
+    label: "{{ item.route }} {{ item.host }}{{ item.path }}"
+  register: smoke_hidden
+  failed_when: smoke_hidden.status != 404 or smoke_hidden.content != 'not found\n'
+  until: smoke_hidden is not failed
+  retries: 10
+  delay: 3
+
 - name: Wait until Prometheus scrapes every component that declares metrics (up == 1)
   ansible.builtin.command:
     cmd: "{{ golden_kubectl }} get --raw {{ smoke_prometheus_api ~ (smoke_query | urlencode) }}"
@@ -130,6 +168,9 @@
       {%-   set who = '`' ~ r.item.app ~ '/' ~ r.item.name ~ '`' -%}
       {%-   set _ = out.append('| ' ~ who ~ ' through the Gateway (`' ~ r.item.host ~ r.item.path
                                ~ '`) | ✅ HTTP ' ~ r.status ~ ' |') -%}
+      {%- endfor -%}
+      {%- for r in smoke_hidden.results | default([]) if r.item is defined -%}
+      {%-   set _ = out.append('| `' ~ r.item.host ~ r.item.path ~ '` hidden from the Gateway | ✅ HTTP 404 |') -%}
       {%- endfor -%}
       {%- for r in smoke_apps_up.results -%}
       {%-   set who = '`' ~ r.item.app ~ '/' ~ r.item.name ~ '`' -%}

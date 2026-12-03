@@ -23,5 +23,5 @@
     - role: observability
     - role: reference
       when: golden_config.spec.app.enabled
+    # Always: it also unpublishes applications removed from spec.apps.
     - role: workloads
-      when: golden_config.spec.apps | length > 0

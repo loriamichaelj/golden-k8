@@ -4,6 +4,41 @@ Releases follow semantic versioning. `vX` always points at the newest `vX.Y.Z`.
 A breaking change to the parameter file bumps both its `apiVersion` and the
 major version.
 
+## Unreleased
+
+**Fixed:**
+
+- **Reusable workflow: two environments with the same `metadata.name` in one
+  caller run no longer swap configs.** The normalized config was uploaded as an
+  artifact named after `metadata.name` only, so a second call (say `dev` on
+  local and `dev` on aws) replaced the first one's and the other call rendered or
+  deployed the wrong environment. The artifact name now includes a hash of
+  `config-file`.
+- **`spec.apps`: an application removed from the parameter file is no longer
+  served.** Its namespace and everything in it are still kept, but its routes
+  are deleted and the namespace is closed to the shared Gateway, so it is no
+  longer public and can no longer shadow a new application on the same host and
+  path (the older route wins). This also runs when `spec.apps` becomes empty.
+  On `existing` clusters, `make down` lists these kept namespaces.
+- **`spec.apps`: metrics served on an exposed service's own port are no longer
+  public.** The Gateway answers 404 on the metrics path (behind the exposed
+  prefix when `stripPrefix` is on); Prometheus still scrapes it inside the
+  cluster. The smoke tests check it.
+- `schedule` of a `cronjob` no longer accepts `"` or `\`, which broke the
+  rendered manifest.
+- `scripts/release.sh prepare` turns `## Unreleased` into the release's section
+  instead of adding an empty one above it, and `check` (run by the release
+  workflow) refuses an empty section, the placeholder text, or changes still
+  listed under `## Unreleased`.
+
+**Added:**
+
+- `make config` warns when an aws, gcp or azure environment publishes Grafana:
+  the shared Gateway serves plain HTTP, so the admin login would cross the
+  network unencrypted.
+- `make security` also scans the `spec.apps` manifests rendered for every
+  component type (Trivy gates on HIGH/CRITICAL, as for the other targets).
+
 ## v1.2.1 (2026-12-02)
 
 **Fixed:**

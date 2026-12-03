@@ -11,9 +11,13 @@
 # summary goes to build/summary/security.md.
 #
 # Scope: terraform/modules (every provider's network and cluster settings,
-# including the registry modules they wrap) and k8s/reference. The stacks only feed
-# the parameter file into those modules; scanners can't evaluate values that
-# come from a file at runtime, so scanning the stacks gives false positives.
+# including the registry modules they wrap), k8s/reference, and the spec.apps
+# manifests k8s/workloads/apps.yaml.j2 renders for every component type (the
+# combined architecture example and a cloud fixture, rendered into
+# build/security-apps; summary and gate only, no SARIF upload: the files are
+# not in the repository). The stacks only feed the parameter file into those
+# modules; scanners can't evaluate values that come from a file at runtime, so
+# scanning the stacks gives false positives.
 #
 # Nothing is sent to the scanners' vendors: telemetry and version checks are
 # off. Trivy still downloads its public check bundle into build/trivy-cache.
@@ -25,7 +29,31 @@ out="$ROOT/build/security"
 rm -rf "$out"
 mkdir -p "$out" "$ROOT/build/summary"
 
-targets=(terraform/modules k8s/reference)
+targets=(terraform/modules k8s/reference build/security-apps)
+
+# Render the applications (build/config.json is restored afterwards, so the
+# environment in build/ stays the one make config last chose).
+apps_dir="$ROOT/build/security-apps"
+rm -rf "$apps_dir"
+mkdir -p "$apps_dir"
+saved_config=""
+if [ -f "$ROOT/build/config.json" ]; then
+  saved_config="$(mktemp)"
+  cp "$ROOT/build/config.json" "$saved_config"
+  [ ! -f "$ROOT/build/source-root" ] || cp "$ROOT/build/source-root" "$saved_config.source-root"
+fi
+# shellcheck disable=SC2329  # called by the EXIT trap
+restore_config() {
+  [ -n "$saved_config" ] || return 0
+  mv "$saved_config" "$ROOT/build/config.json"
+  [ ! -f "$saved_config.source-root" ] || mv "$saved_config.source-root" "$ROOT/build/source-root"
+}
+trap restore_config EXIT
+for env in examples/architectures/environments/combined.yaml tests/apps/valid/aws-registry-images.yaml; do
+  scripts/config.sh "$env" "$ROOT/build/config.json" 2>/dev/null
+  scripts/render.sh "$ROOT/build/config.json" >/dev/null
+  cp "$ROOT/build/rendered/apps.yaml" "$apps_dir/$(basename "$env")"
+done
 
 trivy_args=(config --disable-telemetry --skip-version-check --quiet
   --cache-dir "$ROOT/build/trivy-cache" --skip-dirs '**/.terraform' --ignorefile "$ROOT/.trivyignore")
@@ -74,7 +102,9 @@ for target in "${targets[@]}"; do
   t_other="$(count "$out/trivy-$name.sarif" warning note)"
   c_all="$(count "$out/checkov-$name.sarif" error warning note)"
   mark="✅"; [ "$t_high" -eq 0 ] || mark="❌"
-  rows+="| \`$target\` | $mark $t_high | $t_other | $c_all |"$'\n'
+  label="\`$target\`"
+  [ "$target" != build/security-apps ] || label="\`spec.apps\` (rendered examples)"
+  rows+="| $label | $mark $t_high | $t_other | $c_all |"$'\n'
 done
 
 {

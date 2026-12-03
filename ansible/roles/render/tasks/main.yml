@@ -105,6 +105,13 @@
     mode: "0644"
   when: golden_config.spec.apps | length > 0
 
+# No applications: no manifests left over from an earlier render.
+- name: Remove the application manifests of an earlier render
+  ansible.builtin.file:
+    path: "{{ render_dir }}/apps.yaml"
+    state: absent
+  when: golden_config.spec.apps | length == 0
+
 # make render only: the Helm releases as plain manifests, for schema checks
 # without a cluster (bootstrap installs the charts with these same values).
 - name: Template the Helm releases

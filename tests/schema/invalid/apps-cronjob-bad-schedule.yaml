@@ -1,0 +1,11 @@
+# expect: does not match
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      components:
+        - {name: nightly, type: cronjob, image: "a/b:1", schedule: '0 3 * * "'}

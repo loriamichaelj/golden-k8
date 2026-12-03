@@ -1,0 +1,152 @@
+# spec.apps: credentials for the backing services, the application manifests,
+# and removal of what the parameter file no longer describes. The manifests
+# were rendered (role: render) into build/rendered/apps.yaml.
+- name: Read the rendered application manifests
+  ansible.builtin.set_fact:
+    workloads_manifests: "{{ lookup('ansible.builtin.file', golden_build_dir ~ '/rendered/apps.yaml') | from_yaml_all | select | list }}"
+    workloads_backing: >-
+      {%- set out = [] -%}
+      {%- for app in golden_config.spec.apps -%}
+      {%-   for c in app.components if c.type in ['postgres', 'redis'] -%}
+      {%-     set _ = out.append({'app': app.name, 'name': c.name, 'type': c.type,
+                                  'database': c.database | default(c.name | replace('-', '_'))}) -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {{ out }}
+    workloads_exposed: >-
+      {%- set out = [] -%}
+      {%- for app in golden_config.spec.apps -%}
+      {%-   for c in app.components if c.expose is defined -%}
+      {%-     set _ = out.append({'app': app.name, 'name': c.name}) -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {{ out }}
+
+# Passwords are generated once in the cluster and kept across runs: never
+# written to the repository, the rendered manifests or the logs.
+- name: Look up the credentials of the backing services
+  kubernetes.core.k8s_info:
+    kind: Secret
+    name: "{{ item.name }}-credentials"
+    namespace: "{{ item.app }}"
+  loop: "{{ workloads_backing }}"
+  loop_control:
+    label: "{{ item.app }}/{{ item.name }}"
+  register: workloads_credentials
+  no_log: true
+
+- name: Generate the credentials that do not exist yet
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: "{{ item.item.name }}-credentials"
+        namespace: "{{ item.item.app }}"
+        labels:
+          golden-k8/managed: "true"
+          app.kubernetes.io/instance: "{{ item.item.app }}"
+          app.kubernetes.io/name: "{{ item.item.name }}"
+          app.kubernetes.io/managed-by: golden-k8
+      type: Opaque
+      # One expression, so the password in `password` and in `url` is the same.
+      stringData: >-
+        {%- set pw = lookup('ansible.builtin.password', '/dev/null', length=32, chars=['ascii_letters', 'digits']) -%}
+        {%- if item.item.type == 'postgres' -%}
+        {{ {'username': 'app', 'password': pw, 'database': item.item.database,
+            'url': 'postgresql://app:' ~ pw ~ '@' ~ item.item.name ~ ':5432/' ~ item.item.database} }}
+        {%- else -%}
+        {{ {'password': pw, 'url': 'redis://:' ~ pw ~ '@' ~ item.item.name ~ ':6379'} }}
+        {%- endif -%}
+  loop: "{{ workloads_credentials.results | selectattr('resources', 'equalto', []) | list }}"
+  loop_control:
+    label: "{{ item.item.app }}/{{ item.item.name }}"
+  no_log: true
+
+# Everything first, then wait: a workload needs its network policies and the
+# backing services it uses before it can become ready, and those come later
+# in the file, so waiting resource by resource during the apply never ends.
+- name: Apply the application manifests
+  kubernetes.core.k8s:
+    src: "{{ golden_build_dir }}/rendered/apps.yaml"
+    state: present
+    server_side_apply:
+      field_manager: golden-k8
+      force_conflicts: true
+
+- name: Wait until every workload has rolled out
+  kubernetes.core.k8s_info:
+    kind: "{{ item.kind }}"
+    name: "{{ item.metadata.name }}"
+    namespace: "{{ item.metadata.namespace }}"
+    wait: true
+    wait_timeout: 300
+  loop: "{{ workloads_manifests | selectattr('kind', 'in', ['Deployment', 'StatefulSet']) | list }}"
+  loop_control:
+    label: "{{ item.metadata.namespace }}/{{ item.kind }}/{{ item.metadata.name }}"
+
+# Apply never prunes: delete what an earlier run created and the parameter
+# file no longer describes (a removed component, a dropped route). Secrets and
+# volumes are never deleted here, and neither are namespaces.
+- name: Find what golden-k8 applied to the application namespaces
+  kubernetes.core.k8s_info:
+    api_version: "{{ item.0.api }}"
+    kind: "{{ item.0.kind }}"
+    namespace: "{{ item.1 }}"
+    label_selectors:
+      - app.kubernetes.io/managed-by=golden-k8
+  loop: "{{ workloads_pruned_kinds | product(golden_config.spec.apps | map(attribute='name') | list) | list }}"
+  loop_control:
+    label: "{{ item.1 }} {{ item.0.kind }}"
+  register: workloads_live
+
+- name: Select what is no longer described
+  ansible.builtin.set_fact:
+    workloads_stale: >-
+      {%- set wanted = [] -%}
+      {%- for m in workloads_manifests -%}
+      {%-   set _ = wanted.append(m.kind ~ '/' ~ m.metadata.namespace ~ '/' ~ m.metadata.name) -%}
+      {%- endfor -%}
+      {%- set out = [] -%}
+      {%- for r in workloads_live.results -%}
+      {%-   for o in r.resources -%}
+      {%-     if (o.kind ~ '/' ~ o.metadata.namespace ~ '/' ~ o.metadata.name) not in wanted -%}
+      {%-       set _ = out.append({'api': o.apiVersion, 'kind': o.kind, 'name': o.metadata.name, 'namespace': o.metadata.namespace}) -%}
+      {%-     endif -%}
+      {%-   endfor -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Delete what is no longer described
+  kubernetes.core.k8s:
+    api_version: "{{ item.api }}"
+    kind: "{{ item.kind }}"
+    name: "{{ item.name }}"
+    namespace: "{{ item.namespace }}"
+    state: absent
+    wait: true
+  loop: "{{ workloads_stale }}"
+  loop_control:
+    label: "{{ item.namespace }}/{{ item.kind }}/{{ item.name }}"
+
+- name: Wait for the application routes to be accepted and resolved by the Gateway
+  kubernetes.core.k8s_info:
+    api_version: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    name: "{{ item.name }}"
+    namespace: "{{ item.app }}"
+  loop: "{{ workloads_exposed }}"
+  loop_control:
+    label: "{{ item.app }}/{{ item.name }}"
+  register: workloads_routes
+  vars:
+    workloads_route_ok: >-
+      {%- set route = workloads_routes.resources | first | default({}) -%}
+      {%- set parents = route.status.parents | default([]) if route.status is defined else [] -%}
+      {%- set true_types = parents | map(attribute='conditions') | flatten
+            | selectattr('status', 'equalto', 'True') | map(attribute='type') | list -%}
+      {{ 'Accepted' in true_types and 'ResolvedRefs' in true_types }}
+  until: workloads_route_ok | bool
+  retries: 30
+  delay: 2
