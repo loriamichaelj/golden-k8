@@ -1,3 +1,26 @@
+# Releases of this group that the profile no longer selects (standard → lite
+# leaves Loki, Tempo and Alloy behind otherwise). Their volumes are kept.
+- name: Uninstall releases the observability profile no longer uses, group {{ releases_group }}
+  kubernetes.core.helm:
+    name: "{{ item.name }}"
+    release_namespace: "{{ item.namespace }}"
+    # Explicit, not module_defaults: helm must never fall back to ~/.kube/config.
+    kubeconfig: "{{ golden_contract.kubeconfig_path }}"
+    context: "{{ golden_contract.kube_context }}"
+    state: absent
+    wait: true
+  loop: >-
+    {%- set selected = golden_releases | map(attribute='name') | list -%}
+    {%- set out = [] -%}
+    {%- for r in golden_release_catalog
+          if r.group == releases_group and r.profiles is defined and r.name not in selected
+             and golden_provider in r.providers | default([golden_provider]) -%}
+    {%-   set _ = out.append(r) -%}
+    {%- endfor -%}
+    {{ out }}
+  loop_control:
+    label: "{{ item.name }}"
+
 - name: Install Helm releases for group {{ releases_group }}
   kubernetes.core.helm:
     name: "{{ item.name }}"

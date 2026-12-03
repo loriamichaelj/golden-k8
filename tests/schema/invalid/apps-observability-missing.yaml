@@ -1,0 +1,12 @@
+# expect: observability.dashboards: nope/missing.json: no such file
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: demo
+spec:
+  provider: local
+  apps:
+    - name: shop
+      observability: {dashboards: [nope/missing.json]}
+      components:
+        - {name: web, type: service, image: "a/b:1"}

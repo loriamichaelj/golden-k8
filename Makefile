@@ -104,7 +104,7 @@ bootstrap: $(env_config) ## Install the platform and the app with Ansible (needs
 	$(RUN) scripts/playbook.sh bootstrap $(confirm)
 
 .PHONY: check-observability
-check-observability: $(env_config) ## Grafana via the Gateway, Prometheus targets up, memory budget (needs make bootstrap)
+check-observability: $(env_config) ## Grafana, Prometheus targets and app rules, memory budget; standard: logs and traces (needs make bootstrap)
 	$(RUN) scripts/observability.sh check
 
 .PHONY: grafana

@@ -760,6 +760,35 @@
               }
             }
           }
+        },
+        "observability": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Grafana dashboards and Prometheus alert rules the application brings, as files relative to the repository holding this parameter file. They are installed in the application's namespace (dashboards in a Grafana folder named after it) and removed with it.",
+          "properties": {
+            "dashboards": {
+              "type": "array",
+              "maxItems": 20,
+              "uniqueItems": true,
+              "description": "Grafana dashboard JSON files (exported from Grafana, 'Export for sharing externally' off).",
+              "items": {
+                "type": "string",
+                "pattern": "^[^/].*\\.json$",
+                "maxLength": 200
+              }
+            },
+            "rules": {
+              "type": "array",
+              "maxItems": 20,
+              "uniqueItems": true,
+              "description": "Alert and recording rules: a Prometheus rules file (groups:) or a PrometheusRule manifest (its spec.groups is used).",
+              "items": {
+                "type": "string",
+                "pattern": "^[^/].*\\.ya?ml$",
+                "maxLength": 200
+              }
+            }
+          }
         }
       }
     },

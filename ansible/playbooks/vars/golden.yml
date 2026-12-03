@@ -4,6 +4,13 @@ golden_build_dir: "{{ golden_repo_root }}/build"
 golden_platform_dir: "{{ golden_repo_root }}/k8s/platform"
 golden_reference_dir: "{{ golden_repo_root }}/k8s/reference"
 golden_workloads_dir: "{{ golden_repo_root }}/k8s/workloads"
+# The repository holding the parameter file (spec.apps build contexts and
+# observability files are relative to it): GOLDEN_SOURCE_ROOT in CI, else what
+# make config recorded in build/source-root.
+golden_source_root: >-
+  {{ lookup('ansible.builtin.env', 'GOLDEN_SOURCE_ROOT')
+     or (lookup('ansible.builtin.file', golden_build_dir ~ '/source-root', errors='ignore') | default('', true) | trim)
+     or golden_repo_root }}
 # provider existing: --confirm-existing / CONFIRM_EXISTING=yes sets this.
 golden_confirm_existing: false
 # Outputs contract: from the stack (make infra-up) or a placeholder (make render).

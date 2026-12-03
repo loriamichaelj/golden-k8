@@ -1,0 +1,4 @@
+# Not rules: no groups.
+rules:
+  - alert: X
+    expr: up == 0

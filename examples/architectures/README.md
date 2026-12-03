@@ -46,6 +46,7 @@ Each entry of `spec.apps` has a `name` (it is also its namespace), its
 | Field | Meaning |
 |---|---|
 | `quota` | size of the namespace's ResourceQuota: `small` (1 CPU / 2 GiB requested, 10 pods), `standard` (default: 2 CPU / 4 GiB, 20 pods) or `large` (4 CPU / 8 GiB, 40 pods; the platform maximum). Limits are twice the requests. `make render` fails, with the numbers, when the components do not fit. |
+| `observability` | `dashboards` (Grafana JSON files) and `rules` (a Prometheus rules file with `groups:`, or a PrometheusRule manifest), relative to the repository holding the parameter file. Dashboards land in a Grafana folder named after the application; Prometheus loads the rules; both are removed with the application. `make config` checks the files exist and parse. See [`monolith.yaml`](environments/monolith.yaml). |
 | `secrets` | Secrets generated once in the namespace: `{name, generate: [KEY, ...], length}` (`length` 32 by default). Values are random, never in the repository, the rendered manifests or the logs; keys added later are generated and existing values never change. Load one with `envFromSecrets`. |
 
 ## Components

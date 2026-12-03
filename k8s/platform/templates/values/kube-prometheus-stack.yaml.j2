@@ -2,7 +2,9 @@
 # Observability profile: {{ golden_profile }}
 #   lite      Prometheus, Grafana, kube-state-metrics, node-exporter; no
 #             Alertmanager; trimmed rules; small requests (< 1.5 GB total)
-#   standard  adds Alertmanager and the full default rule set
+#   standard  adds Alertmanager and the full default rule set, and Grafana
+#             datasources for Loki (logs) and Tempo (traces), installed
+#             next to it (releases loki, tempo, alloy)
 {% set lite = golden_profile == 'lite' %}
 {% set expose = golden_config.spec.observability.expose %}
 
@@ -157,12 +159,50 @@ grafana:
     datasources:
       alertmanager:
         enabled: {{ (not lite) | lower }}
+    # Dashboards an application brings (spec.apps[].observability.dashboards)
+    # land in a folder named after it (annotation grafana_folder).
+    dashboards:
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
     resources:
       requests:
         cpu: 5m
         memory: 48Mi
       limits:
         memory: 128Mi
+{% if not lite %}
+  # Traces link to the logs of the same pod and time; Loki and Tempo are
+  # reached inside the cluster only.
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      url: http://loki.monitoring.svc:3100
+      access: proxy
+      jsonData:
+        maxLines: 1000
+    - name: Tempo
+      type: tempo
+      uid: tempo
+      url: http://tempo.monitoring.svc:3200
+      access: proxy
+      jsonData:
+        tracesToLogsV2:
+          datasourceUid: loki
+          spanStartTimeShift: -5m
+          spanEndTimeShift: 5m
+          filterByTraceID: true
+          tags:
+            - key: service.namespace
+              value: namespace
+        serviceMap:
+          datasourceUid: prometheus
+        nodeGraph:
+          enabled: true
+        lokiSearch:
+          datasourceUid: loki
+{% endif %}
   resources:
     requests:
       cpu: 50m

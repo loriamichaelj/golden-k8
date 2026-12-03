@@ -1,0 +1,21 @@
+# standard profile: OTLP wiring for every workload; rules from a PrometheusRule
+# manifest and a dashboard from the examples.
+apiVersion: golden.k8/v1alpha1
+kind: Environment
+metadata:
+  name: apps-observability
+spec:
+  provider: local
+  observability:
+    profile: standard
+  app:
+    enabled: false
+  apps:
+    - name: orders
+      observability:
+        dashboards: [examples/architectures/observability/monolith.json]
+        rules: [tests/apps/files/orders-rules.yaml]
+      components:
+        - {name: api, type: service, image: "ghcr.io/acme/api:1"}
+        - {name: jobs, type: worker, image: "ghcr.io/acme/jobs:1"}
+        - {name: nightly, type: cronjob, image: "ghcr.io/acme/nightly:1", schedule: "0 3 * * *"}

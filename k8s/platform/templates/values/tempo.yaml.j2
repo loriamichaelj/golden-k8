@@ -1,0 +1,31 @@
+# Rendered by golden-k8 (role: render). Do not edit build/ output.
+# Traces for the standard observability profile: Tempo as one pod on a
+# PersistentVolume. Applications send OTLP to Alloy, which forwards it here.
+{% set days = golden_config.spec.observability.retentionDays %}
+tempo:
+  reportingEnabled: false
+  retention: {{ days * 24 }}h
+  # OTLP only (from Alloy); no Jaeger receivers.
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+persistence:
+  enabled: true
+  size: 2Gi
+{% if golden_contract.storage_class %}
+  storageClassName: {{ golden_contract.storage_class }}
+{% endif %}
+
+serviceMonitor:
+  enabled: true

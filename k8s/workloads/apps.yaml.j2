@@ -167,6 +167,12 @@ volumes:
 {% for s in c.envFromSecrets %}
 {% set _ = envfrom.append({'secretRef': {'name': s}}) %}
 {% endfor %}
+{# standard profile: where OpenTelemetry SDKs send traces (Alloy), and who sends them. #}
+{% if golden_profile == 'standard' %}
+{% set _ = env.append({'name': 'OTEL_EXPORTER_OTLP_ENDPOINT', 'value': 'http://alloy.monitoring.svc:4318'}) %}
+{% set _ = env.append({'name': 'OTEL_SERVICE_NAME', 'value': c.name}) %}
+{% set _ = env.append({'name': 'OTEL_RESOURCE_ATTRIBUTES', 'value': 'service.namespace=' ~ app.name}) %}
+{% endif %}
 {% set own_names = c.env.keys() | list %}
 {% set env = env | rejectattr('name', 'in', own_names) | list %}
 {% for key in c.env | dictsort %}
@@ -625,5 +631,63 @@ spec:
       ports:
         - {protocol: TCP, port: {{ c.port }}}
 {% endif %}
+{% endfor %}
+{# ---- per application: traces out, dashboards, rules ---- #}
+{% set app_labels = {'app.kubernetes.io/instance': app.name, 'app.kubernetes.io/part-of': app.name,
+                     'app.kubernetes.io/managed-by': 'golden-k8'} %}
+{% if golden_profile == 'standard' %}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: otlp-to-alloy
+  namespace: {{ app.name }}
+  labels: {{ app_labels | to_json }}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: golden-k8/component-type, operator: In, values: [service, worker, cronjob]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alloy
+      ports:
+        - {protocol: TCP, port: 4317}
+        - {protocol: TCP, port: 4318}
+{% endif %}
+{% for path in app.observability.dashboards %}
+{% set stem = path | basename | regex_replace('\\.json$', '') | lower | regex_replace('[^a-z0-9-]+', '-') | trim('-') %}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ app.name }}-dashboard-{{ stem }}
+  namespace: {{ app.name }}
+  labels: {{ app_labels | combine({'grafana_dashboard': '1'}) | to_json }}
+  annotations:
+    grafana_folder: {{ app.name }}
+    golden-k8/source: {{ path | to_json }}
+data:
+  {{ stem }}.json: {{ lookup('ansible.builtin.file', golden_source_root ~ '/' ~ path) | from_json | to_json | to_json }}
+{% endfor %}
+{% for path in app.observability.rules %}
+{% set stem = path | basename | regex_replace('\\.ya?ml$', '') | lower | regex_replace('[^a-z0-9-]+', '-') | trim('-') %}
+{% set doc = lookup('ansible.builtin.file', golden_source_root ~ '/' ~ path) | from_yaml %}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ app.name }}-{{ stem }}
+  namespace: {{ app.name }}
+  labels: {{ app_labels | to_json }}
+  annotations:
+    golden-k8/source: {{ path | to_json }}
+spec:
+  groups: {{ (doc.groups if doc.groups is defined else doc.spec.groups) | to_json }}
 {% endfor %}
 {% endfor %}
