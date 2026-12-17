@@ -5,7 +5,7 @@ name = "golden-k8-ansible"
 version = "0.0.0"
 requires-python = ">=3.13,<3.14"
 dependencies = [
-  "ansible-core==2.22.0",
+  "ansible-core==2.22.1",
   "kubernetes==37.0.3",  # required by the kubernetes.core collection
 ]
 
